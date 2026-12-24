@@ -1,0 +1,3 @@
+# SPA fallback for client-side React Router routes on Cloudflare Pages.
+# Note: Cloudflare Pages automatically prioritizes Functions (/api/*) over _redirects.
+/* /index.html 200

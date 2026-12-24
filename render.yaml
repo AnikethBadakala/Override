@@ -1,0 +1,33 @@
+# Render Blueprint for OVERRIDE Backend API (Free Tier)
+# Docs: https://render.com/docs/blueprint-spec
+# NOTE: All secret/environment-specific values have sync: false and must be entered manually in Render Dashboard.
+
+services:
+  - type: web
+    name: override-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health/ready
+    autoDeploy: true
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: Auth__CrossOriginCookies
+        value: "false"
+      - key: Auth__SessionHours
+        value: "12"
+      # Existing HMAC-SHA256 key (DO NOT regenerate if connecting to existing Supabase users)
+      - key: Auth__AccessIdHmacKey
+        sync: false
+      # Restricted runtime PostgreSQL connection (SSL Mode=VerifyFull; Root Certificate=/etc/secrets/prod-ca-2021.crt)
+      - key: ConnectionStrings__RuntimeConnection
+        sync: false
+      # Exact Cloudflare Pages origin (e.g., https://your-project.pages.dev — no trailing slash)
+      - key: Cors__AllowedOrigins__0
+        sync: false
+      # Shared high-entropy secret injected by Cloudflare Pages Function as X-Override-Proxy-Secret
+      - key: Proxy__SharedSecret
+        sync: false

@@ -1,0 +1,29 @@
+# Build artifacts & IDE files
+**/bin/
+**/obj/
+**/out/
+**/publish/
+**/.vs/
+**/.vscode/
+**/.idea/
+Override.Tests/
+TestResults/
+
+# Secrets, local env, and certificates (never bake secrets into Docker image)
+.env
+.env.*
+*.local
+*.secret
+*.secrets
+secrets.json
+*.crt
+*.pem
+*.key
+appsettings.Development.json
+appsettings.Local.json
+appsettings.*.local.json
+
+# Docs, SQL scripts, and git metadata
+.git/
+*.md
+sql/

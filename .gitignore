@@ -9,6 +9,9 @@
 secrets.json
 appsettings.Local.json
 appsettings.*.local.json
+*.crt
+*.pem
+*.key
 
 # =========================
 # Node / Frontend

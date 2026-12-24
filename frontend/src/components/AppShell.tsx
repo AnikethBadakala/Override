@@ -128,7 +128,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               apiStatus === 'online'
                 ? 'Backend health check passed (/api/health). Click to re-check.'
                 : apiStatus === 'offline'
-                  ? 'Backend API offline on localhost:5180. Click to retry.'
+                  ? 'Backend API offline or waking up. Click to retry.'
                   : 'Checking backend API status...'
             }
             aria-label={`API status: ${apiStatus}. Click to retry health check.`}

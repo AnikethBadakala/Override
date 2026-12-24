@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
@@ -6,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Override.Api.Auth;
 using Override.Api.Catalog;
@@ -17,6 +19,20 @@ var builder = WebApplication.CreateBuilder(args);
 
 const string corsPolicyName = "OverrideDefault";
 const string loginRateLimitPolicy = "OverrideLogin";
+const string proxySecretHeaderName = "X-Override-Proxy-Secret";
+
+var proxySharedSecret = builder.Configuration["Proxy:SharedSecret"]?.Trim();
+var hasProxySecret = !string.IsNullOrEmpty(proxySharedSecret);
+var proxySecretBytes = hasProxySecret ? Encoding.UTF8.GetBytes(proxySharedSecret!) : [];
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    // Render and Cloudflare route through dynamic proxy IPs; trust only when proxy layer terminates TLS.
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+    options.ForwardLimit = 2;
+});
 
 var allowedOrigins = (builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
     .Where(origin => !string.IsNullOrWhiteSpace(origin))
@@ -63,7 +79,7 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.AddPolicy(loginRateLimitPolicy, httpContext =>
     {
-        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var ip = ResolveClientIp(httpContext, proxySecretHeaderName, proxySecretBytes);
         return RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: ip,
             factory: _ => new FixedWindowRateLimiterOptions
@@ -107,9 +123,9 @@ if (sessionHours is < 1 or > 168)
     sessionHours = 12;
 }
 
-var useCrossOriginCookies = builder.Configuration.GetValue(
-    "Auth:CrossOriginCookies",
-    !builder.Environment.IsDevelopment());
+// Keep false for same-origin Cloudflare Pages /api proxy (Secure + SameSite=Lax first-party cookie).
+// Set true only for direct cross-origin browser-to-API deployments.
+var useCrossOriginCookies = builder.Configuration.GetValue("Auth:CrossOriginCookies", false);
 
 // Require a high-entropy server-side HMAC-SHA256 secret for Access ID hashing.
 // Never falls back to unkeyed SHA-256 or a hardcoded key.
@@ -193,10 +209,45 @@ app.UseExceptionHandler(exceptionApp =>
     });
 });
 
+app.UseForwardedHeaders();
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseHsts();
-    app.UseHttpsRedirection();
+}
+
+// Protect Render origin from direct bypasses when Proxy:SharedSecret is configured.
+// Health probes (/api/health, /api/health/ready) remain accessible for Render monitoring.
+if (hasProxySecret)
+{
+    app.Use(async (context, next) =>
+    {
+        var path = context.Request.Path;
+        var isHealthProbe =
+            path.Equals("/api/health", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/api/health/ready", StringComparison.OrdinalIgnoreCase) ||
+            path.Equals("/", StringComparison.OrdinalIgnoreCase);
+
+        if (!isHealthProbe && path.StartsWithSegments("/api"))
+        {
+            var provided = context.Request.Headers[proxySecretHeaderName].ToString();
+            var providedBytes = Encoding.UTF8.GetBytes(provided);
+            var valid = providedBytes.Length == proxySecretBytes.Length &&
+                        CryptographicOperations.FixedTimeEquals(providedBytes, proxySecretBytes);
+
+            if (!valid)
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await Results.Problem(
+                    statusCode: StatusCodes.Status403Forbidden,
+                    title: "Direct origin access is forbidden.")
+                    .ExecuteAsync(context);
+                return;
+            }
+        }
+
+        await next();
+    });
 }
 
 app.UseCors(corsPolicyName);
@@ -259,7 +310,7 @@ app.MapGet("/api/health", (IHostEnvironment environment) => Results.Ok(new Healt
     Service: "override-api",
     Environment: environment.EnvironmentName,
     TimestampUtc: DateTimeOffset.UtcNow,
-    Version: "0.5.0")))
+    Version: "1.0.0")))
     .WithName("GetHealth");
 
 app.MapGet("/api/health/ready", async (
@@ -1737,6 +1788,30 @@ static string ReadHiddenLine()
         }
     }
     return buffer.ToString();
+}
+
+static string ResolveClientIp(
+    HttpContext httpContext,
+    string proxySecretHeaderName,
+    byte[] expectedProxySecretBytes)
+{
+    // Trust CF-Connecting-IP only when the request arrived through the authenticated proxy.
+    if (expectedProxySecretBytes.Length > 0)
+    {
+        var provided = httpContext.Request.Headers[proxySecretHeaderName].ToString();
+        var providedBytes = Encoding.UTF8.GetBytes(provided);
+        if (providedBytes.Length == expectedProxySecretBytes.Length
+            && CryptographicOperations.FixedTimeEquals(providedBytes, expectedProxySecretBytes))
+        {
+            var cfIp = httpContext.Request.Headers["CF-Connecting-IP"].ToString().Trim();
+            if (!string.IsNullOrEmpty(cfIp) && cfIp.Length <= 64)
+            {
+                return cfIp;
+            }
+        }
+    }
+
+    return httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 }
 
 static CookieOptions BuildSessionCookieOptions(
