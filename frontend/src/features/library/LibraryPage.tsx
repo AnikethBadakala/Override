@@ -6,11 +6,9 @@ import {
   MOCK_CATALOG_TRACKS,
 } from '../../data/mockCatalog';
 import { loadBookmarks, saveBookmarks } from '../../lib/storage';
-import type { AvailabilityStatus, DifficultyLevel } from '../../types/catalog';
-import { EmptyState } from '../../components/shared/EmptyState';
-import { FilterControls } from '../../components/library/FilterControls';
-import { SearchBar } from '../../components/library/SearchBar';
-import { TopicTree } from '../../components/library/TopicTree';
+import type { AvailabilityStatus, DifficultyLevel } from '../../types';
+import { EmptyState } from '../../components/SharedUI';
+import { FilterControls, SearchBar, TopicTree } from '../../components/CatalogTree';
 import '../../components/library/library.css';
 
 export function LibraryPage() {

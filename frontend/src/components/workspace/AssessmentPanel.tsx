@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CheckCircle2, RotateCcw, XCircle } from 'lucide-react';
-import type { LessonAssessment } from '../../types/lesson';
+import type { LessonAssessment } from '../../types';
 
 interface AssessmentPanelProps {
   assessment: LessonAssessment;

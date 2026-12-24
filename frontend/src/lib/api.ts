@@ -1,4 +1,4 @@
-import type { HealthResponse } from '../types/api';
+import type { HealthResponse } from '../types';
 
 const DEFAULT_API_BASE_URL = 'http://localhost:5180';
 

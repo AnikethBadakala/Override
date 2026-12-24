@@ -6,6 +6,7 @@ import {
   Bookmark,
   CheckCircle2,
   ChevronRight,
+  ClipboardCheck,
   Clock,
   PanelLeft,
   StickyNote,
@@ -20,17 +21,18 @@ import {
   saveCompletedSections,
   saveNote,
 } from '../../lib/storage';
-import type { DifficultyLevel } from '../../types/catalog';
-import type { LessonDocument } from '../../types/lesson';
-import { ProgressBar } from '../../components/dashboard/ProgressBar';
+import type { DifficultyLevel, LessonDocument } from '../../types';
+import { ProgressBar } from '../../components/DashboardWidgets';
 import { AssessmentPanel } from '../../components/workspace/AssessmentPanel';
-import { ContentBlockRenderer } from '../../components/workspace/ContentBlockRenderer';
-import { DifficultySelector } from '../../components/workspace/DifficultySelector';
-import {
-  ASSESSMENT_STEP_ID,
-  LessonSectionNavigator,
-} from '../../components/workspace/LessonSectionNavigator';
+import { ContentBlockRenderer } from '../../components/ContentBlockRenderer';
 import '../../components/workspace/workspace.css';
+
+const ASSESSMENT_STEP_ID = '__assessment__';
+const LEVEL_LABELS: Record<DifficultyLevel, string> = {
+  beginner: 'Beginner',
+  intermediate: 'Intermediate',
+  advanced: 'Advanced',
+};
 
 const PILOT_LESSON = capLessonRaw as unknown as LessonDocument;
 
@@ -159,11 +161,23 @@ export function LearningWorkspacePage() {
         </div>
 
         <div className="workspace-header-actions">
-          <DifficultySelector
-            levels={availableLevels}
-            selected={selectedLevel}
-            onSelect={setSelectedLevel}
-          />
+          <div className="difficulty-selector" role="tablist" aria-label="Lesson difficulty level">
+            {availableLevels.map((level) => {
+              const active = level === selectedLevel;
+              return (
+                <button
+                  key={level}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`difficulty-tab ${active ? 'active' : ''}`}
+                  onClick={() => setSelectedLevel(level)}
+                >
+                  {LEVEL_LABELS[level]}
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             className="btn btn-secondary btn-icon"
@@ -225,13 +239,40 @@ export function LearningWorkspacePage() {
               <span>{completionPct}%</span>
             </div>
             <ProgressBar value={completionPct} tone="lavender" size="sm" label="Section progress" />
-            <LessonSectionNavigator
-              sections={currentLevelData.sections}
-              activeId={activeStepId}
-              completedIds={completedIds}
-              assessmentPassed={assessmentPassed}
-              onSelect={setActiveStepId}
-            />
+            <nav className="section-nav" aria-label="Lesson sections">
+              {currentLevelData.sections.map((section, idx) => {
+                const isActive = activeStepId === section.id;
+                const isDone = completedIds.has(section.id);
+                return (
+                  <button
+                    key={section.id}
+                    type="button"
+                    className={`section-nav-item ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}`}
+                    onClick={() => setActiveStepId(section.id)}
+                    aria-current={isActive ? 'step' : undefined}
+                  >
+                    <span className="section-nav-index">
+                      {isDone ? <CheckCircle2 size={14} /> : idx + 1}
+                    </span>
+                    <span className="section-nav-label">{section.title}</span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                className={`section-nav-item assessment-step ${
+                  activeStepId === ASSESSMENT_STEP_ID ? 'active' : ''
+                } ${assessmentPassed ? 'done' : ''}`}
+                onClick={() => setActiveStepId(ASSESSMENT_STEP_ID)}
+                aria-current={activeStepId === ASSESSMENT_STEP_ID ? 'step' : undefined}
+              >
+                <span className="section-nav-index">
+                  {assessmentPassed ? <CheckCircle2 size={14} /> : <ClipboardCheck size={14} />}
+                </span>
+                <span className="section-nav-label">Assessment</span>
+              </button>
+            </nav>
           </aside>
         ) : null}
 

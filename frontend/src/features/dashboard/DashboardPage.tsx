@@ -15,14 +15,16 @@ import {
   RECENT_ACTIVITY,
   WEEKLY_ACTIVITY,
 } from '../../data/mockDashboard';
-import type { QuoteItem } from '../../types/quote';
-import { ActivityChart } from '../../components/dashboard/ActivityChart';
-import { BentoCard } from '../../components/dashboard/BentoCard';
-import { LearningTrackCard } from '../../components/dashboard/LearningTrackCard';
-import { MotivationalHero } from '../../components/dashboard/MotivationalHero';
-import { ProgressBar } from '../../components/dashboard/ProgressBar';
-import { RevisionCard } from '../../components/dashboard/RevisionCard';
-import { StatCard } from '../../components/dashboard/StatCard';
+import type { QuoteItem } from '../../types';
+import {
+  ActivityChart,
+  BentoCard,
+  LearningTrackCard,
+  MotivationalHero,
+  ProgressBar,
+  RevisionCard,
+  StatCard,
+} from '../../components/DashboardWidgets';
 import '../../components/dashboard/dashboard.css';
 
 const QUOTES = quotesData as QuoteItem[];

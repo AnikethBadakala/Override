@@ -1,4 +1,4 @@
-import type { LessonDocument } from '../types/lesson';
+import type { LessonDocument } from '../types';
 
 export interface LessonValidationResult {
   valid: boolean;

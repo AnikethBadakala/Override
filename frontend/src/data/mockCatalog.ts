@@ -1,4 +1,4 @@
-import type { CatalogTopic, CatalogTrack } from '../types/catalog';
+import type { CatalogTopic, CatalogTrack } from '../types';
 
 /**
  * Representative sample of OVERRIDE_Learning_Catalog_V11.csv (Track > Module > Topic > Subtopic).

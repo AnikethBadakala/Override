@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Info, Pause, Play } from 'lucide-react';
-import type { QuoteItem } from '../../types/quote';
+import type { QuoteItem } from '../types';
 
 const ROTATION_INTERVAL_MS = 3000;
 
@@ -24,11 +24,7 @@ function getQuoteSizeClass(length: number): string {
   return 'quote-size-sm';
 }
 
-interface QuoteRotatorProps {
-  quotes: QuoteItem[];
-}
-
-export function QuoteRotator({ quotes }: QuoteRotatorProps) {
+export function QuoteRotator({ quotes }: { quotes: QuoteItem[] }) {
   const enabledQuotes = useMemo(() => quotes.filter((q) => q.enabled), [quotes]);
 
   const [deck, setDeck] = useState<QuoteItem[]>(() => shuffleQuotes(enabledQuotes));
@@ -68,14 +64,11 @@ export function QuoteRotator({ quotes }: QuoteRotatorProps) {
     if (enabledQuotes.length === 0) return;
     setShowContext(false);
     const active = deckRef.current[indexRef.current];
-    if (active) {
-      setHistory((prev) => [...prev.slice(-20), active]);
-    }
+    if (active) setHistory((prev) => [...prev.slice(-20), active]);
     if (indexRef.current + 1 < deckRef.current.length) {
       setIndex((i) => i + 1);
     } else {
-      const nextDeck = shuffleQuotes(enabledQuotes, active?.id);
-      setDeck(nextDeck);
+      setDeck(shuffleQuotes(enabledQuotes, active?.id));
       setIndex(0);
     }
   }, [enabledQuotes]);
@@ -105,11 +98,7 @@ export function QuoteRotator({ quotes }: QuoteRotatorProps) {
     return () => window.clearInterval(timer);
   }, [isEffectivelyPaused, enabledQuotes.length, goNext]);
 
-  if (!currentQuote) {
-    return null;
-  }
-
-  const sizeClass = getQuoteSizeClass(currentQuote.text.length);
+  if (!currentQuote) return null;
 
   return (
     <div
@@ -118,13 +107,11 @@ export function QuoteRotator({ quotes }: QuoteRotatorProps) {
       onMouseLeave={() => setIsHovered(false)}
       onFocusCapture={() => setIsFocused(true)}
       onBlurCapture={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          setIsFocused(false);
-        }
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsFocused(false);
       }}
     >
       <div className="quote-stage" aria-live="polite" aria-atomic="true">
-        <blockquote key={currentQuote.id} className={`quote-text ${sizeClass}`}>
+        <blockquote key={currentQuote.id} className={`quote-text ${getQuoteSizeClass(currentQuote.text.length)}`}>
           “{currentQuote.text}”
         </blockquote>
 

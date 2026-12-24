@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { AppShell } from '../components/shell/AppShell';
+import { AppShell } from '../components/AppShell';
 import { AdminPage } from '../features/admin/AdminPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { LibraryPage } from '../features/library/LibraryPage';

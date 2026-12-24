@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import mermaid from 'mermaid';
 import { Maximize2 } from 'lucide-react';
-import { Modal } from '../shared/Modal';
+import { Modal } from '../SharedUI';
 
 let mermaidInitialized = false;
 

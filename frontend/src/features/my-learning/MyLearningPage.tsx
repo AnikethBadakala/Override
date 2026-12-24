@@ -10,10 +10,8 @@ import {
   PENDING_REVISIONS,
 } from '../../data/mockDashboard';
 import { loadBookmarks, loadNote } from '../../lib/storage';
-import { LearningTrackCard } from '../../components/dashboard/LearningTrackCard';
-import { ProgressBar } from '../../components/dashboard/ProgressBar';
-import { RevisionCard } from '../../components/dashboard/RevisionCard';
-import { EmptyState } from '../../components/shared/EmptyState';
+import { LearningTrackCard, ProgressBar, RevisionCard } from '../../components/DashboardWidgets';
+import { EmptyState } from '../../components/SharedUI';
 import './my-learning.css';
 
 const TABS = [

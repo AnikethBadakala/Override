@@ -18,11 +18,10 @@ import {
   validateLessonJson,
   type LessonValidationResult,
 } from '../../lib/lessonValidator';
-import type { LessonDocument } from '../../types/lesson';
-import { StatCard } from '../../components/dashboard/StatCard';
-import { Modal } from '../../components/shared/Modal';
-import { Toast } from '../../components/shared/Toast';
-import { ContentBlockRenderer } from '../../components/workspace/ContentBlockRenderer';
+import type { LessonDocument } from '../../types';
+import { StatCard } from '../../components/DashboardWidgets';
+import { Modal, Toast } from '../../components/SharedUI';
+import { ContentBlockRenderer } from '../../components/ContentBlockRenderer';
 import './admin.css';
 
 export function AdminPage() {
