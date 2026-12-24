@@ -106,12 +106,6 @@ public static class AccessIdUtility
         return trimmed.Length is >= 16 and <= 128 && !trimmed.Any(char.IsControl);
     }
 
-    /// <summary>Computes lowercase hex SHA-256 hash of a trimmed Access ID.</summary>
-    public static string HashAccessId(string accessId)
-    {
-        return ComputeSha256Hex(NormalizeAccessId(accessId));
-    }
-
     /// <summary>Computes lowercase hex SHA-256 hash of a raw session cookie token.</summary>
     public static string HashSessionToken(string token)
     {
@@ -128,6 +122,64 @@ public static class AccessIdUtility
     private static string ComputeSha256Hex(string value)
     {
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(value));
+        return Convert.ToHexStringLower(hash);
+    }
+}
+
+/// <summary>
+/// Server-side HMAC-SHA256 hasher for manual Access IDs.
+/// Requires a high-entropy secret configured via Auth:AccessIdHmacKey (env: Auth__AccessIdHmacKey).
+/// </summary>
+public sealed class AccessIdHasher
+{
+    public const int MinimumKeyBytes = 32;
+    public const string ConfigurationKey = "Auth:AccessIdHmacKey";
+
+    private readonly byte[] _key;
+
+    public AccessIdHasher(byte[] key)
+    {
+        if (key is null || key.Length < MinimumKeyBytes)
+        {
+            throw new InvalidOperationException(
+                $"Missing or weak Access ID HMAC secret ({ConfigurationKey}). Provide at least {MinimumKeyBytes} bytes (256 bits) of random key material.");
+        }
+
+        _key = (byte[])key.Clone();
+    }
+
+    public static AccessIdHasher FromConfigurationValue(string? rawKey)
+    {
+        if (string.IsNullOrWhiteSpace(rawKey))
+        {
+            throw new InvalidOperationException(
+                $"Missing required Access ID HMAC secret: {ConfigurationKey}.");
+        }
+
+        var trimmed = rawKey.Trim();
+        var buffer = new byte[trimmed.Length];
+        if (Convert.TryFromBase64String(trimmed, buffer, out var decodedLength)
+            && decodedLength >= MinimumKeyBytes)
+        {
+            return new AccessIdHasher(buffer[..decodedLength]);
+        }
+
+        var utf8Bytes = Encoding.UTF8.GetBytes(trimmed);
+        if (utf8Bytes.Length >= MinimumKeyBytes)
+        {
+            return new AccessIdHasher(utf8Bytes);
+        }
+
+        throw new InvalidOperationException(
+            $"Configured {ConfigurationKey} is too short. Provide a base64-encoded random key of at least {MinimumKeyBytes} bytes (256 bits).");
+    }
+
+    /// <summary>Computes lowercase hex HMAC-SHA256 digest of a normalized (trimmed, case-sensitive) Access ID.</summary>
+    public string HashAccessId(string accessId)
+    {
+        var normalized = AccessIdUtility.NormalizeAccessId(accessId);
+        var data = Encoding.UTF8.GetBytes(normalized);
+        var hash = HMACSHA256.HashData(_key, data);
         return Convert.ToHexStringLower(hash);
     }
 }

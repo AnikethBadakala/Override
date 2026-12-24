@@ -1,21 +1,17 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   Award,
+  CheckCircle2,
   Flame,
   Play,
   Target,
   TrendingUp,
 } from 'lucide-react';
 import quotesData from '../../data/quotes.json';
-import {
-  ACTIVE_ROADMAPS,
-  MOCK_USER_STATS,
-  PENDING_REVISIONS,
-  RECENT_ACTIVITY,
-  WEEKLY_ACTIVITY,
-} from '../../data/mockDashboard';
-import type { QuoteItem } from '../../types';
+import { fetchCatalogStats, fetchLearningDashboard } from '../../lib/api';
+import type { DashboardSummary, LearnerCatalogStats, QuoteItem } from '../../types';
 import {
   ActivityChart,
   BentoCard,
@@ -25,14 +21,35 @@ import {
   RevisionCard,
   StatCard,
 } from '../../components/DashboardWidgets';
+import { EmptyState } from '../../components/SharedUI';
 import '../../components/dashboard/dashboard.css';
 
 const QUOTES = quotesData as QuoteItem[];
 
 export function DashboardPage() {
-  const xpIntoLevel = MOCK_USER_STATS.xp - MOCK_USER_STATS.xpForCurrentLevel;
-  const xpSpan = MOCK_USER_STATS.xpForNextLevel - MOCK_USER_STATS.xpForCurrentLevel;
-  const levelProgressPct = Math.round((xpIntoLevel / xpSpan) * 100);
+  const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
+  const [catalogStats, setCatalogStats] = useState<LearnerCatalogStats | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      fetchLearningDashboard(controller.signal).catch(() => null),
+      fetchCatalogStats(controller.signal).catch(() => null),
+    ])
+      .then(([dashRes, statsRes]) => {
+        setDashboard(dashRes);
+        setCatalogStats(statsRes);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const hasWeeklyMinutes = Boolean(
+    dashboard?.weeklyActivity.some((d) => d.minutes > 0 || d.count > 0),
+  );
 
   return (
     <div className="dashboard-page">
@@ -44,40 +61,73 @@ export function DashboardPage() {
         <BentoCard className="span-4 weekly-card">
           <div className="bento-card-header">
             <h2>Weekly Activity</h2>
-            <span className="badge badge-neutral">
-              {MOCK_USER_STATS.weeklyMinutesTotal} min
+            <span className="badge badge-lavender">
+              {dashboard
+                ? `${dashboard.weeklyActivity.reduce((s, d) => s + d.minutes, 0)}m`
+                : 'Live'}
             </span>
           </div>
-          <ActivityChart data={WEEKLY_ACTIVITY} />
+          {loading ? (
+            <p className="page-subtitle">Loading activity...</p>
+          ) : hasWeeklyMinutes && dashboard ? (
+            <ActivityChart
+              data={dashboard.weeklyActivity.map((d) => ({
+                day: d.day,
+                minutes: d.minutes,
+                xp: d.count * 10,
+              }))}
+            />
+          ) : (
+            <EmptyState
+              title="No activity this week"
+              description="Complete a lesson section, assessment, or revision to record daily learning activity."
+            />
+          )}
         </BentoCard>
       </div>
 
       <div className="stats-row">
         <StatCard
-          label="Daily Streak"
-          value={`${MOCK_USER_STATS.streakDays} days`}
-          subtext="Keep showing up"
-          icon={<Flame size={20} />}
-          tone="coral"
-        />
-        <StatCard
-          label={`Level ${MOCK_USER_STATS.level}`}
-          value={`${MOCK_USER_STATS.xp.toLocaleString()} XP`}
-          subtext={`${xpSpan - xpIntoLevel} XP to Level ${MOCK_USER_STATS.level + 1}`}
+          label="Experience (XP)"
+          value={loading ? '—' : dashboard ? dashboard.totalXp.toLocaleString() : '0'}
+          subtext={
+            dashboard
+              ? `Level ${dashboard.level} · ${dashboard.currentLevelXp}/${dashboard.nextLevelXp} XP`
+              : 'Start earning XP'
+          }
           icon={<Award size={20} />}
           tone="amber"
         />
         <StatCard
+          label="Daily Streak"
+          value={loading ? '—' : dashboard ? `${dashboard.currentStreak}d` : '0d'}
+          subtext={
+            dashboard
+              ? `Best: ${dashboard.longestStreak} day${dashboard.longestStreak === 1 ? '' : 's'}`
+              : 'Consecutive active days'
+          }
+          icon={<Flame size={20} />}
+          tone="coral"
+        />
+        <StatCard
           label="Topics Mastered"
-          value={MOCK_USER_STATS.topicsMastered}
-          subtext={`${MOCK_USER_STATS.topicsInProgress} currently in progress`}
-          icon={<Target size={20} />}
+          value={loading ? '—' : dashboard ? dashboard.topicsMastered.toLocaleString() : '0'}
+          subtext={
+            dashboard
+              ? `of ${dashboard.totalPublishedLessons} published lesson${dashboard.totalPublishedLessons === 1 ? '' : 's'}`
+              : 'All difficulty levels passed'
+          }
+          icon={<CheckCircle2 size={20} />}
           tone="mint"
         />
         <StatCard
           label="Overall Progress"
-          value={`${MOCK_USER_STATS.overallProgressPercent}%`}
-          subtext={`${MOCK_USER_STATS.weeklyMinutesTotal} min this week`}
+          value={loading ? '—' : dashboard ? `${dashboard.overallProgressPercent}%` : '0%'}
+          subtext={
+            catalogStats
+              ? `${catalogStats.topics.toLocaleString()} topics in catalog`
+              : 'Published curriculum progress'
+          }
           icon={<TrendingUp size={20} />}
           tone="sky"
         />
@@ -85,103 +135,170 @@ export function DashboardPage() {
 
       <div className="bento-grid-main">
         <BentoCard className="span-7 continue-card" tone="peach">
-          <div className="continue-top">
-            <div>
-              <span className="badge badge-lavender">Continue Learning</span>
-              <h2>CAP Theorem</h2>
-              <p className="continue-desc">
-                Distributed systems and cloud · Beginner · Partition simulation ready
-              </p>
-            </div>
-            <span className="badge badge-mint">Pilot</span>
-          </div>
-
-          <div className="continue-footer">
-            <div className="continue-progress-wrap">
-              <div className="progress-meta">
-                <span>Section 3 of 9 (plus Assessment)</span>
-                <span>33%</span>
+          {dashboard?.continueLearning ? (
+            <>
+              <div className="continue-top">
+                <div>
+                  <span className="badge badge-lavender">Continue Learning</span>
+                  <h2>{dashboard.continueLearning.topicTitle}</h2>
+                  <p className="continue-desc">
+                    {dashboard.continueLearning.trackName
+                      ? `${dashboard.continueLearning.trackName}${dashboard.continueLearning.moduleName ? ` · ${dashboard.continueLearning.moduleName}` : ''}`
+                      : 'Resume where you left off.'}{' '}
+                    ({dashboard.continueLearning.difficultyLevel})
+                  </p>
+                </div>
+                <span className="badge badge-mint">Level {dashboard.level}</span>
               </div>
-              <ProgressBar value={33} tone="peach" label="CAP Theorem lesson progress" />
-            </div>
 
-            <Link to="/workspace/OVR-4825AC2CCDC0A06E" className="btn btn-peach">
-              <Play size={15} />
-              Resume Lesson
-            </Link>
-          </div>
+              <div style={{ margin: '0.75rem 0' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '0.3rem' }}>
+                  <span>Level {dashboard.level} Progress</span>
+                  <span>{dashboard.levelProgressPercent}%</span>
+                </div>
+                <ProgressBar value={dashboard.levelProgressPercent} tone="peach" size="sm" label="Level progress" />
+              </div>
+
+              <div className="continue-footer">
+                <span className="stat-subtext">
+                  Resume your last saved section.
+                </span>
+                <Link
+                  to={`/workspace/${dashboard.continueLearning.topicId}?level=${encodeURIComponent(dashboard.continueLearning.difficultyLevel)}`}
+                  className="btn btn-peach"
+                >
+                  <Play size={15} />
+                  Resume Lesson
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="continue-top">
+                <div>
+                  <span className="badge badge-lavender">Knowledge Library</span>
+                  <h2>Start Your Next Lesson</h2>
+                  <p className="continue-desc">
+                    {catalogStats && catalogStats.availableLessons > 0
+                      ? `${catalogStats.availableLessons} published lesson${catalogStats.availableLessons === 1 ? ' is' : 's are'} ready to study. Browse tracks and open any topic marked Available.`
+                      : 'Browse the catalog structure. Published lessons will appear here as soon as an administrator publishes them.'}
+                  </p>
+                </div>
+                <span className="badge badge-mint">
+                  {catalogStats ? `${catalogStats.availableLessons} Ready` : 'Live'}
+                </span>
+              </div>
+
+              <div className="continue-footer">
+                <span className="stat-subtext">
+                  {dashboard
+                    ? `Level ${dashboard.level} · ${dashboard.currentLevelXp}/${dashboard.nextLevelXp} XP to next level`
+                    : 'Track progress across every difficulty.'}
+                </span>
+                <Link to="/library" className="btn btn-peach">
+                  <Target size={15} />
+                  Browse Library
+                </Link>
+              </div>
+            </>
+          )}
         </BentoCard>
 
         <BentoCard className="span-5">
           <div className="bento-card-header">
             <h2>Pending Revisions</h2>
             <Link to="/my-learning?tab=revisions" className="header-link">
-              View queue <ArrowRight size={14} />
+              {dashboard && dashboard.pendingRevisionCount > 0
+                ? `${dashboard.pendingRevisionCount} Due`
+                : 'Queue'} <ArrowRight size={14} />
             </Link>
           </div>
-          <div className="revision-list">
-            {PENDING_REVISIONS.map((rev) => (
-              <RevisionCard
-                key={rev.id}
-                topicId={rev.topicId}
-                topicTitle={rev.topicTitle}
-                sectionTitle={rev.sectionTitle}
-                dueLabel={rev.dueLabel}
-                urgency={rev.urgency}
-              />
-            ))}
-          </div>
-        </BentoCard>
-
-        <BentoCard className="span-6">
-          <div className="bento-card-header">
-            <h2>Active Learning Tracks</h2>
-            <Link to="/library" className="header-link">
-              Browse Library <ArrowRight size={14} />
-            </Link>
-          </div>
-          <div className="track-mini-list">
-            {ACTIVE_ROADMAPS.map((track) => (
-              <LearningTrackCard
-                key={track.id}
-                title={track.title}
-                description={track.description}
-                progressPercent={track.progressPercent}
-                nextTopicId={track.nextTopicId}
-                nextTopicTitle={track.nextTopicTitle}
-                accent={track.accent}
-              />
-            ))}
-          </div>
-        </BentoCard>
-
-        <BentoCard className="span-6">
-          <div className="bento-card-header">
-            <h2>Recent Learning Activity</h2>
-            <span className="badge badge-neutral">Sample data</span>
-          </div>
-          <div className="recent-list">
-            {RECENT_ACTIVITY.map((item) => (
-              <div key={item.id} className="recent-item">
-                <span className={`recent-dot ${item.type}`} aria-hidden="true" />
-                <div className="recent-copy">
-                  <strong>{item.title}</strong>
-                  <span>{item.detail}</span>
-                </div>
-                <span className="recent-time">{item.time}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="level-inline">
-            <div className="progress-meta">
-              <span>Level {MOCK_USER_STATS.level} Progression</span>
-              <span>
-                {xpIntoLevel} / {xpSpan} XP
-              </span>
+          {loading ? (
+            <p className="page-subtitle">Loading revisions...</p>
+          ) : !dashboard || dashboard.pendingRevisions.length === 0 ? (
+            <EmptyState
+              title="No revisions due"
+              description="Pass a lesson assessment to automatically schedule spaced repetition reviews."
+            />
+          ) : (
+            <div className="revision-list">
+              {dashboard.pendingRevisions.map((rev) => (
+                <RevisionCard
+                  key={rev.id}
+                  topicId={rev.topicId}
+                  topicTitle={rev.topicTitle}
+                  sectionTitle={`${rev.difficultyLevel} · Rev ${rev.lessonRevision}`}
+                  dueLabel={rev.status === 'overdue' ? 'Overdue' : 'Due Today'}
+                  urgency={rev.status === 'overdue' ? 'high' : 'medium'}
+                />
+              ))}
             </div>
-            <ProgressBar value={levelProgressPct} tone="lavender" size="sm" label="Level XP progress" />
+          )}
+        </BentoCard>
+
+        <BentoCard className="span-7">
+          <div className="bento-card-header">
+            <h2>Active Roadmaps</h2>
+            <Link to="/my-learning?tab=roadmaps" className="header-link">
+              Manage Roadmaps <ArrowRight size={14} />
+            </Link>
           </div>
+          {loading ? (
+            <p className="page-subtitle">Loading roadmaps...</p>
+          ) : !dashboard || dashboard.activeRoadmaps.length === 0 ? (
+            <EmptyState
+              title="No active roadmaps yet"
+              description="Enroll in one or more catalog tracks in My Learning to track ordered progress."
+              action={
+                <Link to="/my-learning?tab=roadmaps" className="btn btn-secondary">
+                  Explore Roadmaps
+                </Link>
+              }
+            />
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '0.75rem' }}>
+              {dashboard.activeRoadmaps.slice(0, 4).map((rm, idx) => (
+                <LearningTrackCard
+                  key={rm.id}
+                  title={rm.title}
+                  description={`${rm.completedTopics}/${rm.availableTopics} available mastered (${rm.totalTopics} total)`}
+                  progressPercent={rm.progressPercent}
+                  nextTopicId={rm.nextTopicId ?? ''}
+                  nextTopicTitle={rm.nextTopicTitle ?? 'No available lessons yet'}
+                  accent={idx % 2 === 0 ? 'lavender' : 'peach'}
+                />
+              ))}
+            </div>
+          )}
+        </BentoCard>
+
+        <BentoCard className="span-5">
+          <div className="bento-card-header">
+            <h2>Recent Activity</h2>
+            <Link to="/my-learning?tab=progress" className="header-link">
+              View All <ArrowRight size={14} />
+            </Link>
+          </div>
+          {loading ? (
+            <p className="page-subtitle">Loading recent activity...</p>
+          ) : !dashboard || dashboard.recentActivity.length === 0 ? (
+            <EmptyState
+              title="No recent activity"
+              description="Your completed sections, assessments, and revisions will appear here."
+            />
+          ) : (
+            <div className="revision-list">
+              {dashboard.recentActivity.slice(0, 6).map((act) => (
+                <div key={act.id} className="revision-item">
+                  <div className="revision-info">
+                    <strong>{act.label}</strong>
+                    <span>{new Date(act.occurredAtUtc).toLocaleString()}</span>
+                  </div>
+                  <span className="badge badge-neutral">Activity</span>
+                </div>
+              ))}
+            </div>
+          )}
         </BentoCard>
       </div>
     </div>

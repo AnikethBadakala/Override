@@ -231,7 +231,8 @@ function InlineMcqCard({ block }: { block: McqBlockData }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
   const q = block.question;
-  const isCorrect = selected === q.correctIndex;
+  const hasAnswerKey = q.correctIndex !== undefined;
+  const isCorrect = hasAnswerKey && selected === q.correctIndex;
 
   return (
     <div className="inline-mcq-card">
@@ -240,9 +241,9 @@ function InlineMcqCard({ block }: { block: McqBlockData }) {
       <div className="mcq-options">
         {q.options.map((option, idx) => (
           <label
-            key={option}
+            key={`${block.id}-${idx}`}
             className={`mcq-option ${selected === idx ? 'selected' : ''} ${
-              checked
+              checked && hasAnswerKey
                 ? idx === q.correctIndex
                   ? 'correct'
                   : selected === idx
@@ -267,14 +268,14 @@ function InlineMcqCard({ block }: { block: McqBlockData }) {
       <button
         type="button"
         className="btn btn-primary"
-        disabled={selected === null}
+        disabled={selected === null || !hasAnswerKey}
         onClick={() => setChecked(true)}
       >
         Check answer
       </button>
-      {checked ? (
+      {checked && hasAnswerKey ? (
         <p className={`mcq-feedback ${isCorrect ? 'ok' : 'err'}`}>
-          <strong>{isCorrect ? 'Correct.' : 'Not quite.'}</strong> {q.explanation}
+          <strong>{isCorrect ? 'Correct.' : 'Not quite.'}</strong> {q.explanation ?? ''}
         </p>
       ) : null}
     </div>
@@ -343,8 +344,8 @@ export function ContentBlockRenderer({ block }: { block: LessonBlock }) {
           <div>
             <strong>{pdf.title}</strong>
             <span>
-              Asset key: <code>{pdf.assetKey}</code> · Authorized storage download deferred to
-              later phase.
+              PDF document unavailable right now — authorized document storage (Supabase Storage)
+              is planned for a later phase.
             </span>
           </div>
         </div>

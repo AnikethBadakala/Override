@@ -18,10 +18,9 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { fetchHealth } from '../lib/api';
+import { fetchHealth, fetchLearningDashboard } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useTheme } from '../lib/theme';
-import { MOCK_USER_STATS } from '../data/mockDashboard';
 import './shell/shell.css';
 
 type ApiHealthStatus = 'checking' | 'online' | 'offline';
@@ -41,6 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [apiStatus, setApiStatus] = useState<ApiHealthStatus>('checking');
+  const [streakDays, setStreakDays] = useState<number | null>(null);
 
   const checkApi = useCallback(async (signal?: AbortSignal) => {
     setApiStatus('checking');
@@ -57,6 +57,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     void checkApi(controller.signal);
     return () => controller.abort();
   }, [checkApi]);
+
+  useEffect(() => {
+    if (!appUser) {
+      setStreakDays(null);
+      return;
+    }
+    const controller = new AbortController();
+    fetchLearningDashboard(controller.signal)
+      .then((d) => setStreakDays(d.currentStreak))
+      .catch(() => {
+        if (!controller.signal.aborted) setStreakDays(null);
+      });
+    return () => controller.abort();
+  }, [appUser]);
 
   const handleLogout = async () => {
     await logout();
@@ -101,9 +115,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <div className="topbar-right">
-          <div className="streak-pill" title="Current learning streak (mock data)">
+          <div className="streak-pill" title="Current consecutive learning streak">
             <Flame size={15} />
-            <span>{MOCK_USER_STATS.streakDays}d streak</span>
+            <span>{streakDays !== null ? `${streakDays}d streak` : '— streak'}</span>
           </div>
 
           <button

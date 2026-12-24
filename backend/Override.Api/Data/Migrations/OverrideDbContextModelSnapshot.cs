@@ -181,8 +181,8 @@ namespace Override.Api.Data.Migrations
                         .HasColumnType("character varying(200)");
 
                     b.Property<string>("SubtopicName")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<string>("TopicName")
                         .HasMaxLength(300)

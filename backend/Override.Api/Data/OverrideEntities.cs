@@ -81,7 +81,7 @@ public sealed class UserProfile : IHasTimestamps
     [MaxLength(32)]
     public string Role { get; set; } = AppRoles.Learner;
 
-    /// <summary>SHA-256 hex digest of normalized Access ID. Plaintext Access IDs are never stored.</summary>
+    /// <summary>HMAC-SHA256 hex digest of normalized Access ID using Auth:AccessIdHmacKey. Plaintext Access IDs are never stored.</summary>
     [MaxLength(128)]
     public string AccessIdHash { get; set; } = string.Empty;
 
@@ -160,7 +160,7 @@ public sealed class CatalogNode : IHasTimestamps
     [MaxLength(300)]
     public string? TopicName { get; set; }
 
-    [MaxLength(300)]
+    [MaxLength(500)]
     public string? SubtopicName { get; set; }
 
     public string? LearningObjectives { get; set; }

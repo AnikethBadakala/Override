@@ -11,11 +11,14 @@ namespace Override.Tests;
 
 public sealed class BackendTestFactory : WebApplicationFactory<Program>
 {
+    // Test-only 32-byte base64 key. Never used in production or development configuration.
+    public const string TestHmacKeyBase64 = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
     private readonly string _databaseName = $"override-manual-id-test-{Guid.NewGuid():N}";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        builder.UseSetting(AccessIdHasher.ConfigurationKey, TestHmacKeyBase64);
 
         builder.ConfigureServices(services =>
         {
@@ -42,18 +45,19 @@ public sealed class BackendTestFactory : WebApplicationFactory<Program>
     public async Task<UserProfile> SeedUserAsync(string displayName, string accessId, string role, bool isActive = true)
     {
         var now = DateTimeOffset.UtcNow;
+        using var scope = Services.CreateScope();
+        var hasher = scope.ServiceProvider.GetRequiredService<AccessIdHasher>();
         var user = new UserProfile
         {
             Id = Guid.NewGuid(),
             DisplayName = displayName,
             Role = role,
-            AccessIdHash = AccessIdUtility.HashAccessId(accessId),
+            AccessIdHash = hasher.HashAccessId(accessId),
             IsActive = isActive,
             CreatedAtUtc = now,
             UpdatedAtUtc = now
         };
 
-        using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<OverrideDbContext>();
         db.UserProfiles.Add(user);
         await db.SaveChangesAsync();
@@ -110,14 +114,41 @@ public sealed class BackendTests
     [Fact]
     public void AccessIdValidation_AcceptsStrongManualId_AndPreservesCase()
     {
+        var hasher = AccessIdHasher.FromConfigurationValue(BackendTestFactory.TestHmacKeyBase64);
+
         Assert.Null(AccessIdUtility.ValidateAccessIdStrength(StrongLearnerId));
-        Assert.NotEqual(
-            AccessIdUtility.HashAccessId(StrongLearnerId),
-            AccessIdUtility.HashAccessId(StrongLearnerId.ToLowerInvariant()));
-        Assert.DoesNotContain(
-            StrongLearnerId,
-            AccessIdUtility.HashAccessId(StrongLearnerId),
-            StringComparison.OrdinalIgnoreCase);
+        var hash = hasher.HashAccessId(StrongLearnerId);
+        Assert.Equal(64, hash.Length);
+        Assert.NotEqual(hash, hasher.HashAccessId(StrongLearnerId.ToLowerInvariant()));
+        Assert.DoesNotContain(StrongLearnerId, hash, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("short-secret")]
+    [InlineData("c2hvcnQ=")] // "short" (5 bytes)
+    public void AccessIdHasher_RejectsMissingOrWeakSecretKey(string? badKey)
+    {
+        Assert.Throws<InvalidOperationException>(() => AccessIdHasher.FromConfigurationValue(badKey));
+    }
+
+    [Fact]
+    public void AccessIdHasher_UsesHmacSha256_KeyedAndDistinctFromPlainSha256()
+    {
+        var hasherA = AccessIdHasher.FromConfigurationValue("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=");
+        var hasherB = AccessIdHasher.FromConfigurationValue("ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=");
+
+        var hmacA = hasherA.HashAccessId(StrongLearnerId);
+        var hmacB = hasherB.HashAccessId(StrongLearnerId);
+        var plainSha256 = Convert.ToHexStringLower(
+            System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(StrongLearnerId)));
+
+        Assert.Equal(hmacA, hasherA.HashAccessId(StrongLearnerId));
+        Assert.NotEqual(hmacA, hmacB);
+        Assert.NotEqual(hmacA, plainSha256);
     }
 
     [Fact]
