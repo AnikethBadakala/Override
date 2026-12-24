@@ -106,7 +106,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
 
           <div className="brand-mark">
-            <img src="/favicon.svg" alt="" width={34} height={34} aria-hidden="true" />
+            <img
+              src="/logo.png"
+              className="brand-logo"
+              alt=""
+              width={34}
+              height={34}
+              aria-hidden="true"
+            />
             <div className="brand-copy">
               <span className="brand-name">OVERRIDE</span>
               <span className="brand-tagline">Surpass Your Limits.</span>
@@ -152,6 +159,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             {isDark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
+
+          <div className="topbar-user" title={`${displayName} (${roleLabel})`}>
+            <UserRound size={15} className="topbar-user-icon" aria-hidden="true" />
+            <div className="topbar-user-copy">
+              <span className="topbar-user-name">{displayName}</span>
+              <span className="topbar-user-role">{roleLabel}</span>
+            </div>
+          </div>
 
           <button
             type="button"
@@ -207,13 +222,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
 
           <div className="sidebar-footer">
-            <div className="sidebar-user" title={displayName}>
-              <UserRound size={16} className="sidebar-user-icon" aria-hidden="true" />
-              <div className="sidebar-user-copy">
-                <span className="sidebar-user-name">{displayName}</span>
-                <span className="sidebar-user-role">{roleLabel}</span>
-              </div>
-            </div>
             <div className="sidebar-note">
               <span className="sidebar-note-title">Stay hungry.</span>
               <span className="sidebar-note-sub">Stay disciplined. Stay obsessed.</span>

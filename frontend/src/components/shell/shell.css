@@ -33,18 +33,16 @@
   gap: 0.65rem;
 }
 
-.brand-glyph {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: var(--color-peach);
-  color: #17191c;
-  font-family: var(--font-heading);
-  font-weight: 800;
-  font-size: 1rem;
-  display: grid;
-  place-items: center;
+.brand-logo {
+  width: 34px;
+  height: 34px;
+  display: block;
+  object-fit: contain;
   flex-shrink: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
 }
 
 .brand-copy {
@@ -122,6 +120,46 @@
 .api-pill.api-offline {
   color: #fca5a5;
   border-color: rgba(252, 165, 165, 0.25);
+}
+
+.topbar-user {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-left: 0.65rem;
+  margin-left: 0.1rem;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  min-width: 0;
+  max-width: 180px;
+}
+
+.topbar-user-icon {
+  color: var(--color-lavender);
+  flex-shrink: 0;
+}
+
+.topbar-user-copy {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  min-width: 0;
+}
+
+.topbar-user-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-nav-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-user-role {
+  font-size: 0.66rem;
+  color: var(--color-nav-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .app-body {
@@ -207,41 +245,6 @@
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
-}
-
-.sidebar-user {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding-bottom: 0.65rem;
-  margin-bottom: 0.65rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  min-width: 0;
-}
-
-.sidebar-user-icon {
-  color: var(--color-lavender);
-  flex-shrink: 0;
-}
-
-.sidebar-user-copy {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.sidebar-user-name {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--color-nav-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sidebar-user-role {
-  font-size: 0.7rem;
-  color: var(--color-nav-muted);
 }
 
 .sidebar-note-title {
@@ -356,12 +359,24 @@
 
 @media (max-width: 640px) {
   .streak-pill,
-  .api-pill-label {
+  .api-pill-label,
+  .topbar-user-icon {
     display: none;
   }
 
   .topbar {
     padding: 0 0.65rem;
+    gap: 0.5rem;
+  }
+
+  .topbar-right {
+    gap: 0.35rem;
+  }
+
+  .topbar-user {
+    padding-left: 0.45rem;
+    margin-left: 0;
+    max-width: 112px;
   }
 
   .main-canvas {

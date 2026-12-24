@@ -40,6 +40,18 @@
   gap: 0.75rem;
 }
 
+.auth-brand-logo {
+  width: 38px;
+  height: 38px;
+  display: block;
+  object-fit: contain;
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+
 .auth-brand-title {
   font-family: var(--font-heading);
   font-weight: 800;

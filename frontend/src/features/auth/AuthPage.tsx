@@ -64,7 +64,14 @@ export function AuthPage() {
 
       <div className="auth-card">
         <div className="auth-brand">
-          <img src="/favicon.svg" alt="" width={36} height={36} aria-hidden="true" />
+          <img
+            src="/logo.png"
+            className="auth-brand-logo"
+            alt=""
+            width={38}
+            height={38}
+            aria-hidden="true"
+          />
           <div>
             <span className="auth-brand-title">OVERRIDE</span>
             <span className="auth-brand-sub">Surpass Your Limits.</span>
