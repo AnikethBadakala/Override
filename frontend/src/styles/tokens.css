@@ -15,6 +15,34 @@
   --color-peach-dark: #e59352;
   --color-peach-light: #fff0df;
 
+  /* Supporting Modern Bento Accents (Matte Finish) */
+  --color-mint: #2ba882;
+  --color-mint-dark: #166e53;
+  --color-mint-light: #d5f2e8;
+  --color-mint-tile: #c9efe2;
+  --color-mint-border: #9adcc6;
+
+  --color-sky: #3d92db;
+  --color-sky-dark: #1d64a1;
+  --color-sky-light: #dceefb;
+  --color-sky-tile: #cee6fa;
+  --color-sky-border: #9bc9f0;
+
+  --color-amber: #e29e19;
+  --color-amber-dark: #8c5f08;
+  --color-amber-light: #fcefc7;
+  --color-amber-tile: #fbe6aa;
+  --color-amber-border: #edd078;
+
+  --color-coral: #e46a6e;
+  --color-coral-dark: #a6353a;
+  --color-coral-light: #fce0e1;
+  --color-coral-tile: #fad4d5;
+  --color-coral-border: #eeaaaa;
+
+  --color-peach-tile: #ffd9b8;
+  --color-peach-border: #f3b582;
+
   /* Light Theme Surface Tokens (Default) */
   --color-canvas: #fafafa;
   --color-surface: #ffffff;
@@ -88,7 +116,21 @@
   --color-text-muted: #8b939d;
 
   --color-lavender-light: #312f54;
-  --color-peach-light: #4a3525;
+  --color-peach-light: #3a2a1e;
+  --color-peach-tile: #3c291d;
+  --color-peach-border: #7a4c2d;
+  --color-mint-light: #17362d;
+  --color-mint-tile: #183a30;
+  --color-mint-border: #2c6f5b;
+  --color-sky-light: #193147;
+  --color-sky-tile: #1b364f;
+  --color-sky-border: #32648f;
+  --color-amber-light: #3b2f16;
+  --color-amber-tile: #3f3117;
+  --color-amber-border: #7c6025;
+  --color-coral-light: #422124;
+  --color-coral-tile: #462326;
+  --color-coral-border: #854046;
 
   --color-success-bg: #143322;
   --color-success: #4ade80;

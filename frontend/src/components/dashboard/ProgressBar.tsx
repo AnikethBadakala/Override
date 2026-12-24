@@ -1,7 +1,7 @@
 interface ProgressBarProps {
   value: number;
   label?: string;
-  tone?: 'lavender' | 'peach' | 'success';
+  tone?: 'lavender' | 'peach' | 'mint' | 'sky' | 'amber' | 'success';
   size?: 'sm' | 'md';
 }
 

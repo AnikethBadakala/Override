@@ -84,7 +84,7 @@
 .workspace-objectives {
   padding: 0.9rem 1.2rem;
   border-radius: var(--radius-lg);
-  background: var(--color-lavender-light);
+  background: var(--color-sky-light);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -95,11 +95,11 @@
   font-size: 0.8rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--color-lavender-dark);
+  color: var(--color-sky-dark);
 }
 
 [data-theme='dark'] .workspace-objectives strong {
-  color: #c8c5ff;
+  color: #93c5fd;
 }
 
 .workspace-objectives ul {

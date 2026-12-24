@@ -164,6 +164,42 @@
   color: #ffc899;
 }
 
+.seq-mint {
+  background: var(--color-mint-light);
+  color: var(--color-mint-dark);
+}
+
+[data-theme='dark'] .seq-mint {
+  color: #6ee7b7;
+}
+
+.seq-sky {
+  background: var(--color-sky-light);
+  color: var(--color-sky-dark);
+}
+
+[data-theme='dark'] .seq-sky {
+  color: #93c5fd;
+}
+
+.seq-amber {
+  background: var(--color-amber-light);
+  color: var(--color-amber-dark);
+}
+
+[data-theme='dark'] .seq-amber {
+  color: #fcd34d;
+}
+
+.seq-coral {
+  background: var(--color-coral-light);
+  color: var(--color-coral-dark);
+}
+
+[data-theme='dark'] .seq-coral {
+  color: #fda4af;
+}
+
 .tree-track-title h3 {
   font-size: 1.02rem;
 }

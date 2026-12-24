@@ -41,7 +41,7 @@ export interface CatalogTrack {
   sequence: string;
   name: string;
   description: string;
-  accent: 'lavender' | 'peach';
+  accent: 'lavender' | 'peach' | 'mint' | 'sky' | 'amber' | 'coral';
   topicCountLabel: string;
   modules: CatalogModule[];
 }

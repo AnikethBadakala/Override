@@ -1,4 +1,5 @@
 import { Menu, PanelLeftClose, PanelLeftOpen, Flame, Wifi, WifiOff } from 'lucide-react';
+import { OverrideLogo } from './OverrideLogo';
 import { ThemeToggle } from './ThemeToggle';
 
 export type ApiHealthStatus = 'checking' | 'online' | 'offline';
@@ -43,9 +44,7 @@ export function TopNavigation({
         </button>
 
         <div className="brand-mark">
-          <span className="brand-glyph" aria-hidden="true">
-            O
-          </span>
+          <OverrideLogo size={34} />
           <div className="brand-copy">
             <span className="brand-name">OVERRIDE</span>
             <span className="brand-tagline">Surpass Your Limits.</span>

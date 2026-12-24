@@ -5,12 +5,12 @@ interface StatCardProps {
   value: string | number;
   subtext?: string;
   icon: ReactNode;
-  tone?: 'lavender' | 'peach' | 'neutral';
+  tone?: 'lavender' | 'peach' | 'mint' | 'sky' | 'amber' | 'coral' | 'neutral';
 }
 
 export function StatCard({ label, value, subtext, icon, tone = 'lavender' }: StatCardProps) {
   return (
-    <div className="bento-card stat-card">
+    <div className={`bento-card stat-card stat-tile-${tone}`}>
       <div className={`stat-icon stat-icon-${tone}`} aria-hidden="true">
         {icon}
       </div>

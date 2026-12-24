@@ -17,10 +17,10 @@ export function RevisionCard({
   urgency,
 }: RevisionCardProps) {
   const badgeClass =
-    urgency === 'high' ? 'badge-warning' : urgency === 'medium' ? 'badge-peach' : 'badge-neutral';
+    urgency === 'high' ? 'badge-coral' : urgency === 'medium' ? 'badge-amber' : 'badge-sky';
 
   return (
-    <Link to={`/workspace/${topicId}`} className="revision-item">
+    <Link to={`/workspace/${topicId}`} className={`revision-item urgency-${urgency}`}>
       <div className="revision-info">
         <strong>{topicTitle}</strong>
         <span>{sectionTitle}</span>

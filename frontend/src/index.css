@@ -178,6 +178,42 @@ a {
   color: var(--color-danger);
 }
 
+.badge-mint {
+  background: var(--color-mint-light);
+  color: var(--color-mint-dark);
+}
+
+[data-theme='dark'] .badge-mint {
+  color: #6ee7b7;
+}
+
+.badge-sky {
+  background: var(--color-sky-light);
+  color: var(--color-sky-dark);
+}
+
+[data-theme='dark'] .badge-sky {
+  color: #93c5fd;
+}
+
+.badge-amber {
+  background: var(--color-amber-light);
+  color: var(--color-amber-dark);
+}
+
+[data-theme='dark'] .badge-amber {
+  color: #fcd34d;
+}
+
+.badge-coral {
+  background: var(--color-coral-light);
+  color: var(--color-coral-dark);
+}
+
+[data-theme='dark'] .badge-coral {
+  color: #fda4af;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

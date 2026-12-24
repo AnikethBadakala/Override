@@ -49,15 +49,16 @@
 }
 
 .calendar-cell.lvl-1 {
-  background: var(--color-lavender-light);
+  background: var(--color-mint-light);
 }
 
 .calendar-cell.lvl-2 {
-  background: #b5b2ea;
+  background: var(--color-mint);
+  opacity: 0.55;
 }
 
 .calendar-cell.lvl-3 {
-  background: var(--color-lavender);
+  background: var(--color-sky);
 }
 
 .calendar-cell.lvl-4 {

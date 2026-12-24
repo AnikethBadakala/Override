@@ -49,21 +49,21 @@ export function DashboardPage() {
           value={`${MOCK_USER_STATS.xp.toLocaleString()} XP`}
           subtext={`${xpSpan - xpIntoLevel} XP to Level ${MOCK_USER_STATS.level + 1}`}
           icon={<Award size={20} />}
-          tone="lavender"
+          tone="amber"
         />
         <StatCard
           label="Topics Mastered"
           value={MOCK_USER_STATS.topicsMastered}
           subtext={`${MOCK_USER_STATS.topicsInProgress} currently in progress`}
           icon={<Target size={20} />}
-          tone="lavender"
+          tone="mint"
         />
         <StatCard
           label="Overall Progress"
           value={`${MOCK_USER_STATS.overallProgressPercent}%`}
           subtext={`${MOCK_USER_STATS.weeklyMinutesTotal} min this week`}
           icon={<TrendingUp size={20} />}
-          tone="peach"
+          tone="sky"
         />
       </div>
 
@@ -72,13 +72,13 @@ export function DashboardPage() {
           <div>
             <div className="continue-top">
               <div>
-                <span className="badge badge-lavender">Continue Learning</span>
+                <span className="badge badge-amber">Continue Learning</span>
                 <h2>CAP Theorem</h2>
                 <p className="continue-desc">
                   Distributed systems and cloud · Beginner · Interactive partition simulation ready
                 </p>
               </div>
-              <span className="badge badge-neutral">Pilot Lesson</span>
+              <span className="badge badge-mint">Pilot Lesson</span>
             </div>
           </div>
 
@@ -88,10 +88,10 @@ export function DashboardPage() {
                 <span>Section 3 of 9 (plus Assessment)</span>
                 <span>33%</span>
               </div>
-              <ProgressBar value={33} tone="lavender" label="CAP Theorem lesson progress" />
+              <ProgressBar value={33} tone="peach" label="CAP Theorem lesson progress" />
             </div>
 
-            <Link to="/workspace/OVR-4825AC2CCDC0A06E" className="btn btn-primary">
+            <Link to="/workspace/OVR-4825AC2CCDC0A06E" className="btn btn-peach">
               <Play size={15} />
               Resume Lesson
             </Link>
@@ -170,16 +170,16 @@ export function DashboardPage() {
           </div>
         </BentoCard>
 
-        <BentoCard className="span-5" tone="lavender">
+        <BentoCard className="span-5" tone="mint">
           <div className="bento-card-header">
             <h2>Level Progression</h2>
-            <span className="badge badge-peach">Lv. {MOCK_USER_STATS.level}</span>
+            <span className="badge badge-amber">Lv. {MOCK_USER_STATS.level}</span>
           </div>
           <p className="continue-desc" style={{ marginBottom: '0.9rem' }}>
             {xpIntoLevel} / {xpSpan} XP toward Level {MOCK_USER_STATS.level + 1}. Keep your streak
             alive by finishing one section or revision today.
           </p>
-          <ProgressBar value={levelProgressPct} tone="peach" label="Level XP progress" />
+          <ProgressBar value={levelProgressPct} tone="mint" label="Level XP progress" />
           <div className="continue-footer" style={{ marginTop: '1rem' }}>
             <span className="stat-subtext">Mock progress until Phase 3 backend persistence</span>
             <Link to="/my-learning" className="header-link">
