@@ -1,22 +1,25 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import {
   BookOpen,
   Code2,
   Flame,
   GraduationCap,
   LayoutDashboard,
+  LogOut,
   Menu,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   ShieldCheck,
   Sun,
+  UserRound,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
 import { fetchHealth } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { useTheme } from '../lib/theme';
 import { MOCK_USER_STATS } from '../data/mockDashboard';
 import './shell/shell.css';
@@ -24,15 +27,17 @@ import './shell/shell.css';
 type ApiHealthStatus = 'checking' | 'online' | 'offline';
 
 const NAV_ITEMS = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/library', label: 'Library', icon: BookOpen, end: false },
-  { to: '/workspace', label: 'Learning Workspace', icon: Code2, end: false },
-  { to: '/my-learning', label: 'My Learning', icon: GraduationCap, end: false },
-  { to: '/admin', label: 'Admin', icon: ShieldCheck, end: false },
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, adminOnly: false },
+  { to: '/library', label: 'Library', icon: BookOpen, end: false, adminOnly: false },
+  { to: '/workspace', label: 'Learning Workspace', icon: Code2, end: false, adminOnly: false },
+  { to: '/my-learning', label: 'My Learning', icon: GraduationCap, end: false, adminOnly: false },
+  { to: '/admin', label: 'Admin', icon: ShieldCheck, end: false, adminOnly: true },
 ] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { theme, toggleTheme } = useTheme();
+  const { appUser, isAdmin, logout } = useAuth();
+  const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [apiStatus, setApiStatus] = useState<ApiHealthStatus>('checking');
@@ -53,7 +58,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [checkApi]);
 
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login', { replace: true });
+  };
+
   const isDark = theme === 'dark';
+  const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  const displayName = appUser?.displayName || 'Learner';
+  const roleLabel = appUser?.role ?? 'Learner';
 
   return (
     <div className="app-shell">
@@ -125,6 +138,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             {isDark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
+
+          <button
+            type="button"
+            className="shell-icon-btn"
+            onClick={() => void handleLogout()}
+            aria-label="Sign out"
+            title="Sign out"
+          >
+            <LogOut size={18} />
+          </button>
         </div>
       </header>
 
@@ -154,7 +177,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <nav className="sidebar-nav">
-            {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+            {visibleNavItems.map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -170,6 +193,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
 
           <div className="sidebar-footer">
+            <div className="sidebar-user" title={displayName}>
+              <UserRound size={16} className="sidebar-user-icon" aria-hidden="true" />
+              <div className="sidebar-user-copy">
+                <span className="sidebar-user-name">{displayName}</span>
+                <span className="sidebar-user-role">{roleLabel}</span>
+              </div>
+            </div>
             <div className="sidebar-note">
               <span className="sidebar-note-title">Stay hungry.</span>
               <span className="sidebar-note-sub">Stay disciplined. Stay obsessed.</span>

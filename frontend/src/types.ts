@@ -8,6 +8,51 @@ export interface HealthResponse {
   version: string;
 }
 
+export interface ReadinessResponse {
+  status: 'ready' | 'unready';
+  database: 'connected' | 'unavailable' | 'not_configured';
+  timestampUtc: string;
+}
+
+export type AppRole = 'Learner' | 'Admin';
+
+export interface CurrentUser {
+  userId: string;
+  displayName: string;
+  role: AppRole;
+}
+
+export interface UserProfile {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+  bio: string | null;
+  role: AppRole;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface UpdateProfileInput {
+  displayName: string;
+  bio?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface AdminUserSummary {
+  id: string;
+  displayName: string;
+  role: AppRole;
+  isActive: boolean;
+  lastLoginAtUtc: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface ReplaceAccessIdResponse {
+  user: AdminUserSummary;
+  revokedSessions: number;
+}
+
 export type QuoteCategory = 'anime' | 'personal';
 
 export interface QuoteItem {

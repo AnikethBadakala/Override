@@ -1,10 +1,20 @@
+let activeUserScope = 'anonymous';
+
+export function setStorageUserScope(userId: string | null): void {
+  activeUserScope = userId && userId.trim().length > 0 ? userId.trim() : 'anonymous';
+}
+
+function scopedKey(base: string): string {
+  return `${base}:${activeUserScope}`;
+}
+
 const BOOKMARKS_KEY = 'override-bookmarks';
 const NOTES_PREFIX = 'override-note-';
 const COMPLETED_SECTIONS_PREFIX = 'override-completed-sections-';
 
 export function loadBookmarks(): string[] {
   try {
-    const raw = window.localStorage.getItem(BOOKMARKS_KEY);
+    const raw = window.localStorage.getItem(scopedKey(BOOKMARKS_KEY));
     if (!raw) return ['OVR-4825AC2CCDC0A06E'];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
@@ -14,20 +24,22 @@ export function loadBookmarks(): string[] {
 }
 
 export function saveBookmarks(ids: string[]): void {
-  window.localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(ids));
+  window.localStorage.setItem(scopedKey(BOOKMARKS_KEY), JSON.stringify(ids));
 }
 
 export function loadNote(topicId: string): string {
-  return window.localStorage.getItem(`${NOTES_PREFIX}${topicId}`) ?? '';
+  return window.localStorage.getItem(scopedKey(`${NOTES_PREFIX}${topicId}`)) ?? '';
 }
 
 export function saveNote(topicId: string, content: string): void {
-  window.localStorage.setItem(`${NOTES_PREFIX}${topicId}`, content);
+  window.localStorage.setItem(scopedKey(`${NOTES_PREFIX}${topicId}`), content);
 }
 
 export function loadCompletedSections(topicId: string, level: string): string[] {
   try {
-    const raw = window.localStorage.getItem(`${COMPLETED_SECTIONS_PREFIX}${topicId}-${level}`);
+    const raw = window.localStorage.getItem(
+      scopedKey(`${COMPLETED_SECTIONS_PREFIX}${topicId}-${level}`),
+    );
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
@@ -38,7 +50,7 @@ export function loadCompletedSections(topicId: string, level: string): string[] 
 
 export function saveCompletedSections(topicId: string, level: string, ids: string[]): void {
   window.localStorage.setItem(
-    `${COMPLETED_SECTIONS_PREFIX}${topicId}-${level}`,
+    scopedKey(`${COMPLETED_SECTIONS_PREFIX}${topicId}-${level}`),
     JSON.stringify(ids),
   );
 }
