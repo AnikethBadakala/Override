@@ -1,0 +1,382 @@
+[
+  {
+    "id": "ANIME-001",
+    "text": "Maybe you weren't chosen, maybe no one wanted you, and maybe you can't be forgiven; but you still have to stand your ground without making excuses for yourself!",
+    "character": "Asta",
+    "anime": "Black Clover",
+    "context": "Encouraging Patry to confront his mistakes and continue fighting.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-002",
+    "text": "Surpass your limits. Right here. Right now.",
+    "character": "Yami Sukehiro",
+    "anime": "Black Clover",
+    "context": "Pushing beyond existing limitations during battle.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-003",
+    "text": "Even if you think you might lose, you'll be fine as long as you don't give up. Surpass your limits. Then a path will open up for you.",
+    "character": "Yami Sukehiro",
+    "anime": "Black Clover",
+    "context": "Encouraging perseverance despite overwhelming odds.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-004",
+    "text": "I've been facing adversity from the day I was born! No matter how many of you there are, or what happens, I'll overcome it all. I'll prove that even if you're a peasant, poor or an orphan, you can still become the Wizard King. My magic is never giving up!",
+    "character": "Asta",
+    "anime": "Black Clover",
+    "context": "Refusing to accept limitations imposed by his circumstances.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-005",
+    "text": "Because my soldiers do not buckle or yield when faced with the cruelty of this world! My soldiers push forward! My soldiers scream out! My soldiers RAAAAAGE!",
+    "character": "Erwin Smith",
+    "anime": "Attack on Titan",
+    "context": "Rallying his soldiers in the face of overwhelming danger.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-006",
+    "text": "Give up on your dreams and die.",
+    "character": "Levi Ackerman",
+    "anime": "Attack on Titan",
+    "context": "A tragic battlefield decision involving Erwin.",
+    "category": "anime",
+    "enabled": false,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-007",
+    "text": "If you win, you live. If you lose, you die. If you don't fight, you can't win!",
+    "character": "Eren Yeager",
+    "anime": "Attack on Titan",
+    "context": "Emphasizing the importance of taking action against adversity.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-008",
+    "text": "I SAID ADVANCE, GODDAMN IT! EREN'S RIGHT IN FRONT OF YOU! DO NOT FALTER!",
+    "character": "Erwin Smith",
+    "anime": "Attack on Titan",
+    "context": "Refusing to abandon his mission despite severe adversity.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-009",
+    "text": "This world is cruel, and it's also very beautiful.",
+    "character": "Mikasa Ackerman",
+    "anime": "Attack on Titan",
+    "context": "Recognizing beauty and hardship within the same world.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-010",
+    "text": "Hard work is worthless for those that don't believe in themselves.",
+    "character": "Naruto Uzumaki",
+    "anime": "Naruto",
+    "context": "Emphasizing the importance of self-belief alongside effort.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-011",
+    "text": "So I was not born with a whole lot of natural talent, not gifted like Neji... but I work hard and I never give up! That is my gift; that is my ninja way!",
+    "character": "Rock Lee",
+    "anime": "Naruto",
+    "context": "Overcoming a lack of natural talent through discipline.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-012",
+    "text": "Wake up to reality! Nothing ever goes as planned in this accursed world. The longer you live, the more you realize that the only things that truly exist in this reality are merely pain, suffering and futility.",
+    "character": "Madara Uchiha",
+    "anime": "Naruto Shippuden",
+    "context": "Expressing his pessimistic worldview to Obito.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-013",
+    "text": "If you want to be free from your suffering, make up your mind. If you give up on your dream, you will suffer more.",
+    "character": "Might Guy",
+    "anime": "Naruto",
+    "context": "Encouraging Rock Lee during a difficult decision.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-014",
+    "text": "Somebody told me I'm a failure, I'll prove them wrong.",
+    "character": "Naruto Uzumaki",
+    "anime": "Naruto",
+    "context": "Turning rejection and criticism into determination.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-015",
+    "text": "Now, for a lesson. You may have heard these words before, but I'll teach you what they really mean. Go beyond! PLUS... ULTRAAAAAAAAAAAAAAAAAAAAA!!!",
+    "character": "All Might",
+    "anime": "My Hero Academia",
+    "context": "Demonstrating determination beyond perceived limits.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-016",
+    "text": "Young man, you too can become a hero.",
+    "character": "All Might",
+    "anime": "My Hero Academia",
+    "context": "Recognizing Izuku Midoriya's potential.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-017",
+    "text": "UNITED STATES OF SMASH!",
+    "character": "All Might",
+    "anime": "My Hero Academia",
+    "context": "A decisive moment against All For One.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-018",
+    "text": "You may have invaded my mind and my body, but there's one thing a Saiyan always keeps... his pride!",
+    "character": "Vegeta",
+    "anime": "Dragon Ball Z",
+    "context": "Refusing to surrender his identity and willpower.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-019",
+    "text": "MEANINGLESS, HUH? WHAT DO YOU KNOW OF MEANINGLESS?! Spend most of your life ruled by another! Watch your race dwindle to a handful! AND THEN, tell me what has more meaning than your own strength!",
+    "character": "Vegeta",
+    "anime": "Dragon Ball Z",
+    "context": "Expressing his determination to reclaim his strength and pride.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-020",
+    "text": "Take heed, Struggler. Struggle, endure, contend. For that alone is the sword of one who defies death. Do not forget these words.",
+    "character": "Skull Knight",
+    "anime": "Berserk",
+    "context": "Encouraging resistance against overwhelming adversity.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-021",
+    "text": "Struggle. Keep struggling and struggling until the end of ends, then struggle some more. There's no fighting just to die.",
+    "character": "Guts",
+    "anime": "Berserk",
+    "context": "Refusing to surrender despite seemingly impossible circumstances.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-022",
+    "text": "Nothing happened.",
+    "character": "Roronoa Zoro",
+    "anime": "One Piece",
+    "context": "Demonstrating sacrifice and loyalty without seeking recognition.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-023",
+    "text": "Listen up, Simon. Don't believe in yourself. Believe in me! Believe in the Kamina who believes in you!",
+    "character": "Kamina",
+    "anime": "Tengen Toppa Gurren Lagann",
+    "context": "Helping Simon overcome fear and self-doubt.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-024",
+    "text": "Listen, Simon. Never forget. Just believe in yourself. Not in the Simon that I believe in; not in the Kamina that you believe in. Have faith in the Simon who believes in you.",
+    "character": "Kamina",
+    "anime": "Tengen Toppa Gurren Lagann",
+    "context": "Encouraging Simon to develop his own self-belief.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-025",
+    "text": "Stand up and walk. Keep moving forward. You've got two good legs. So get up and use them. You're strong enough to make your own path.",
+    "character": "Edward Elric",
+    "anime": "Fullmetal Alchemist: Brotherhood",
+    "context": "Encouraging personal responsibility and resilience.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-026",
+    "text": "There's no such thing as a painless lesson, they just don't exist. Sacrifices are necessary; you can't gain anything without losing something first. Although, if you can endure that pain and walk away from it, you'll find that you now have a heart strong enough to overcome any obstacle. Yeah... a heart made fullmetal.",
+    "character": "Edward Elric",
+    "anime": "Fullmetal Alchemist: Brotherhood",
+    "context": "Reflecting on lessons learned through hardship.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-027",
+    "text": "I'm weak. I know that much. No one has to tell me I have no chance of beating you. I already... know that! And yet, I must try. It's not about winning or losing! It's about me taking you on right here, right now!",
+    "character": "Mumen Rider",
+    "anime": "One-Punch Man",
+    "context": "Choosing courage and action despite overwhelming odds.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-028",
+    "text": "No matter how many people you may lose, you have no choice but to go on living. No matter how devastating the blows might be.",
+    "character": "Tanjiro Kamado",
+    "anime": "Demon Slayer: Kimetsu no Yaiba",
+    "context": "Encouraging someone experiencing grief to continue living.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-029",
+    "text": "I'm the eldest, so I can endure it.",
+    "character": "Tanjiro Kamado",
+    "anime": "Demon Slayer: Kimetsu no Yaiba",
+    "context": "Drawing determination from his sense of responsibility.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "ANIME-030",
+    "text": "I'm not fighting because I want to win. I'm fighting because I have to win.",
+    "character": "Ichigo Kurosaki",
+    "anime": "Bleach",
+    "context": "Treating victory as a responsibility to protect others.",
+    "category": "anime",
+    "enabled": true,
+    "attributionVerified": false
+  },
+  {
+    "id": "PERSONAL-001",
+    "text": "I'll do it anyway.",
+    "character": null,
+    "anime": null,
+    "context": null,
+    "category": "personal",
+    "enabled": true,
+    "attributionVerified": true
+  },
+  {
+    "id": "PERSONAL-002",
+    "text": "Surpass your limits.",
+    "character": null,
+    "anime": null,
+    "context": null,
+    "category": "personal",
+    "enabled": true,
+    "attributionVerified": true
+  },
+  {
+    "id": "PERSONAL-003",
+    "text": "I said I will. So I did.",
+    "character": null,
+    "anime": null,
+    "context": null,
+    "category": "personal",
+    "enabled": true,
+    "attributionVerified": true
+  },
+  {
+    "id": "PERSONAL-004",
+    "text": "Accept the pain. Embrace the pain. Smile at pain.",
+    "character": null,
+    "anime": null,
+    "context": null,
+    "category": "personal",
+    "enabled": true,
+    "attributionVerified": true
+  },
+  {
+    "id": "PERSONAL-005",
+    "text": "Be hungry. Be obsessed.",
+    "character": null,
+    "anime": null,
+    "context": null,
+    "category": "personal",
+    "enabled": true,
+    "attributionVerified": true
+  },
+  {
+    "id": "PERSONAL-006",
+    "text": "Fail better.",
+    "character": null,
+    "anime": null,
+    "context": null,
+    "category": "personal",
+    "enabled": true,
+    "attributionVerified": true
+  },
+  {
+    "id": "PERSONAL-007",
+    "text": "Don't cry because it's over. Smile because it happened.",
+    "character": null,
+    "anime": null,
+    "context": null,
+    "category": "personal",
+    "enabled": true,
+    "attributionVerified": true
+  },
+  {
+    "id": "PERSONAL-008",
+    "text": "It's not over until I win.",
+    "character": null,
+    "anime": null,
+    "context": null,
+    "category": "personal",
+    "enabled": true,
+    "attributionVerified": true
+  }
+]

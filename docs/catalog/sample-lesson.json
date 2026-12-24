@@ -1,0 +1,589 @@
+{
+  "schemaVersion": "1.0",
+  "topicId": "OVR-4825AC2CCDC0A06E",
+  "title": "CAP Theorem",
+  "revision": 1,
+  "tags": [
+    "distributed systems",
+    "consistency"
+  ],
+  "prerequisiteIds": [],
+  "coveredSubtopicIds": [
+    "OVR-B27DABA4952FAFD5",
+    "OVR-C657FE6BFD6F7BBF",
+    "OVR-51C3F888040C03B4",
+    "OVR-34379E9064158FEA"
+  ],
+  "sources": [
+    {
+      "name": "Senior_System_Design_Interview_Preparation_Guide.pdf",
+      "locator": "Part 3, question 1, page 21"
+    }
+  ],
+  "levels": [
+    {
+      "level": "beginner",
+      "objectives": [
+        "Understand CAP guarantees"
+      ],
+      "estimatedMinutes": 20,
+      "sections": [
+        {
+          "id": "beginner-what",
+          "kind": "what",
+          "title": "What",
+          "blocks": [
+            {
+              "id": "beginner-what-text",
+              "type": "markdown",
+              "text": "CAP describes a fundamental limitation of distributed storage. Imagine two replicas holding a stock count of 1. If the network between them breaks, neither can know whether the other has accepted a sale. Consistency in CAP means linearizability: operations appear to occur in a single order respecting real-time precedence. Availability means every request received by a non-failing node eventually receives a non-error response. Partition tolerance means the model permits lost communication between nodes."
+            }
+          ]
+        },
+        {
+          "id": "beginner-why",
+          "kind": "why",
+          "title": "Why",
+          "blocks": [
+            {
+              "id": "beginner-why-text",
+              "type": "markdown",
+              "text": "If both replicas must answer during a partition, one may return stale information. If a replica must guarantee the latest value but cannot communicate with the writer, it may need to refuse the request. The theorem concerns guarantees, not ordinary uptime."
+            }
+          ]
+        },
+        {
+          "id": "beginner-how",
+          "kind": "how",
+          "title": "How",
+          "blocks": [
+            {
+              "id": "beginner-how-text",
+              "type": "markdown",
+              "text": "Start with two replicas containing 1. Disconnect them. A write changes replica A to 0. A read at B cannot distinguish this execution from one where no write happened. Returning 1 may violate consistency; refusing the read sacrifices availability."
+            },
+            {
+              "id": "beginner-sim",
+              "type": "simulation",
+              "component": "cap-partition-v1",
+              "config": {
+                "initialValue": 1,
+                "updatedValue": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "beginner-examples",
+          "kind": "examples",
+          "title": "Examples",
+          "blocks": [
+            {
+              "id": "beginner-examples-text",
+              "type": "markdown",
+              "text": "For a stock reservation, prefer rejecting a reservation when authoritative state is unreachable. For a view counter, serving a temporarily stale value may be acceptable."
+            }
+          ]
+        },
+        {
+          "id": "beginner-deep-dive",
+          "kind": "deep-dive",
+          "title": "Deep Dive",
+          "blocks": [
+            {
+              "id": "beginner-deep-dive-text",
+              "type": "markdown",
+              "text": "CAP is not a permanent pick-any-two menu. When communication works, both consistency and availability may be achievable."
+            }
+          ]
+        },
+        {
+          "id": "beginner-common-mistakes",
+          "kind": "common-mistakes",
+          "title": "Common Mistakes",
+          "blocks": [
+            {
+              "id": "beginner-common-mistakes-text",
+              "type": "markdown",
+              "text": "Do not confuse CAP consistency with ACID consistency, or CAP availability with a monthly uptime percentage. A successful stale response is not necessarily correct for your business operation."
+            }
+          ]
+        },
+        {
+          "id": "beginner-practice",
+          "kind": "practice",
+          "title": "Practice",
+          "blocks": [
+            {
+              "id": "beginner-practice-text",
+              "type": "markdown",
+              "text": "Explain the behavior of each replica before, during and after a network partition."
+            },
+            {
+              "id": "beginner-exercise",
+              "type": "exercise",
+              "scenario": "Two regions attempt to reserve the last item while disconnected.",
+              "requirements": [
+                "Prevent overselling",
+                "Explain behavior in each region"
+              ],
+              "hints": [
+                "Identify the authoritative writer"
+              ],
+              "solution": "Require an atomic reservation at the authoritative store; reject or defer when authority cannot be established. Reconcile retries using an idempotency key."
+            }
+          ]
+        },
+        {
+          "id": "beginner-interview",
+          "kind": "interview",
+          "title": "Interview",
+          "blocks": [
+            {
+              "id": "beginner-interview-text",
+              "type": "markdown",
+              "text": "State the partition assumption first, then explain the consistency and availability trade-off using a concrete operation."
+            },
+            {
+              "id": "beginner-interview-q",
+              "type": "interview",
+              "question": "Why cannot a replica guarantee both CAP consistency and availability during a partition?",
+              "answer": "It cannot know whether a remote write completed. Answering may be stale; refusing sacrifices availability."
+            }
+          ]
+        },
+        {
+          "id": "beginner-summary",
+          "kind": "summary",
+          "title": "Summary",
+          "blocks": [
+            {
+              "id": "beginner-summary-text",
+              "type": "markdown",
+              "text": "Understand CAP guarantees. Specify the guarantee, failure condition and business impact."
+            },
+            {
+              "id": "beginner-flash",
+              "type": "flashcard",
+              "front": "When does the CAP trade-off become unavoidable?",
+              "back": "During a network partition, when both guarantees are demanded."
+            }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 80,
+        "questions": [
+          {
+            "id": "beginner-q0",
+            "question": "What does CAP consistency mean?",
+            "options": [
+              "Linearizability",
+              "All data is encrypted",
+              "Every request is fast"
+            ],
+            "correctIndex": 0,
+            "explanation": "Linearizability respects real-time ordering."
+          },
+          {
+            "id": "beginner-q1",
+            "question": "A replica cannot contact the writer. What can preserve consistency?",
+            "options": [
+              "Always return cached data",
+              "Reject a read that cannot be guaranteed current",
+              "Ignore the partition"
+            ],
+            "correctIndex": 1,
+            "explanation": "Refusing the read sacrifices availability rather than risking stale data."
+          },
+          {
+            "id": "beginner-q2",
+            "question": "Does quorum overlap alone prove linearizability?",
+            "options": [
+              "Yes",
+              "No"
+            ],
+            "correctIndex": 1,
+            "explanation": "The full protocol and its ordering guarantees matter."
+          }
+        ]
+      }
+    },
+    {
+      "level": "intermediate",
+      "objectives": [
+        "Choose behavior for a business operation"
+      ],
+      "estimatedMinutes": 20,
+      "sections": [
+        {
+          "id": "intermediate-what",
+          "kind": "what",
+          "title": "What",
+          "blocks": [
+            {
+              "id": "intermediate-what-text",
+              "type": "markdown",
+              "text": "CP and AP describe choices during a partition, not immutable labels for every operation of a database. A system may expose different guarantees depending on configuration and operation."
+            }
+          ]
+        },
+        {
+          "id": "intermediate-why",
+          "kind": "why",
+          "title": "Why",
+          "blocks": [
+            {
+              "id": "intermediate-why-text",
+              "type": "markdown",
+              "text": "A payment ledger and a product recommendation feed have different correctness needs. Applying one consistency policy everywhere can create unnecessary failures or incorrect business outcomes."
+            }
+          ]
+        },
+        {
+          "id": "intermediate-how",
+          "kind": "how",
+          "title": "How",
+          "blocks": [
+            {
+              "id": "intermediate-how-text",
+              "type": "markdown",
+              "text": "A leader-based system may accept writes only where leadership is established. A quorum-based system may require enough replicas to respond. If the necessary coordination is unavailable, the operation fails or waits. Quorum overlap alone does not prove linearizability; protocol ordering and failure handling matter."
+            },
+            {
+              "id": "intermediate-sim",
+              "type": "simulation",
+              "component": "cap-partition-v1",
+              "config": {
+                "initialValue": 1,
+                "updatedValue": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "intermediate-examples",
+          "kind": "examples",
+          "title": "Examples",
+          "blocks": [
+            {
+              "id": "intermediate-examples-text",
+              "type": "markdown",
+              "text": "In an inventory service, use an atomic conditional update at an authoritative store. If the store is unreachable, return a temporary failure instead of accepting an unverified reservation. Use idempotency keys for safe retries."
+            }
+          ]
+        },
+        {
+          "id": "intermediate-deep-dive",
+          "kind": "deep-dive",
+          "title": "Deep Dive",
+          "blocks": [
+            {
+              "id": "intermediate-deep-dive-text",
+              "type": "markdown",
+              "text": "AP systems still need conflict resolution. Last-write-wins can discard concurrent business changes. Eventual convergence does not imply preservation of every invariant."
+            }
+          ]
+        },
+        {
+          "id": "intermediate-common-mistakes",
+          "kind": "common-mistakes",
+          "title": "Common Mistakes",
+          "blocks": [
+            {
+              "id": "intermediate-common-mistakes-text",
+              "type": "markdown",
+              "text": "Do not confuse CAP consistency with ACID consistency, or CAP availability with a monthly uptime percentage. A successful stale response is not necessarily correct for your business operation."
+            }
+          ]
+        },
+        {
+          "id": "intermediate-practice",
+          "kind": "practice",
+          "title": "Practice",
+          "blocks": [
+            {
+              "id": "intermediate-practice-text",
+              "type": "markdown",
+              "text": "Explain the behavior of each replica before, during and after a network partition."
+            },
+            {
+              "id": "intermediate-exercise",
+              "type": "exercise",
+              "scenario": "Two regions attempt to reserve the last item while disconnected.",
+              "requirements": [
+                "Prevent overselling",
+                "Explain behavior in each region"
+              ],
+              "hints": [
+                "Identify the authoritative writer"
+              ],
+              "solution": "Require an atomic reservation at the authoritative store; reject or defer when authority cannot be established. Reconcile retries using an idempotency key."
+            }
+          ]
+        },
+        {
+          "id": "intermediate-interview",
+          "kind": "interview",
+          "title": "Interview",
+          "blocks": [
+            {
+              "id": "intermediate-interview-text",
+              "type": "markdown",
+              "text": "State the partition assumption first, then explain the consistency and availability trade-off using a concrete operation."
+            },
+            {
+              "id": "intermediate-interview-q",
+              "type": "interview",
+              "question": "Why cannot a replica guarantee both CAP consistency and availability during a partition?",
+              "answer": "It cannot know whether a remote write completed. Answering may be stale; refusing sacrifices availability."
+            }
+          ]
+        },
+        {
+          "id": "intermediate-summary",
+          "kind": "summary",
+          "title": "Summary",
+          "blocks": [
+            {
+              "id": "intermediate-summary-text",
+              "type": "markdown",
+              "text": "Choose behavior for a business operation. Specify the guarantee, failure condition and business impact."
+            },
+            {
+              "id": "intermediate-flash",
+              "type": "flashcard",
+              "front": "When does the CAP trade-off become unavoidable?",
+              "back": "During a network partition, when both guarantees are demanded."
+            }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 80,
+        "questions": [
+          {
+            "id": "intermediate-q0",
+            "question": "What does CAP consistency mean?",
+            "options": [
+              "Linearizability",
+              "All data is encrypted",
+              "Every request is fast"
+            ],
+            "correctIndex": 0,
+            "explanation": "Linearizability respects real-time ordering."
+          },
+          {
+            "id": "intermediate-q1",
+            "question": "A replica cannot contact the writer. What can preserve consistency?",
+            "options": [
+              "Always return cached data",
+              "Reject a read that cannot be guaranteed current",
+              "Ignore the partition"
+            ],
+            "correctIndex": 1,
+            "explanation": "Refusing the read sacrifices availability rather than risking stale data."
+          },
+          {
+            "id": "intermediate-q2",
+            "question": "Does quorum overlap alone prove linearizability?",
+            "options": [
+              "Yes",
+              "No"
+            ],
+            "correctIndex": 1,
+            "explanation": "The full protocol and its ordering guarantees matter."
+          }
+        ]
+      }
+    },
+    {
+      "level": "advanced",
+      "objectives": [
+        "Reason about impossibility and trade-offs"
+      ],
+      "estimatedMinutes": 20,
+      "sections": [
+        {
+          "id": "advanced-what",
+          "kind": "what",
+          "title": "What",
+          "blocks": [
+            {
+              "id": "advanced-what-text",
+              "type": "markdown",
+              "text": "Linearizability requires an operation that begins after a completed write to observe that write or a later one. Consider a partition separating two non-failing replicas. A completed write at A cannot be observed at B through the broken link."
+            }
+          ]
+        },
+        {
+          "id": "advanced-why",
+          "kind": "why",
+          "title": "Why",
+          "blocks": [
+            {
+              "id": "advanced-why-text",
+              "type": "markdown",
+              "text": "The indistinguishability argument explains why tuning timeouts cannot remove the fundamental limitation. It also distinguishes correctness guarantees from measured latency and availability."
+            }
+          ]
+        },
+        {
+          "id": "advanced-how",
+          "kind": "how",
+          "title": "How",
+          "blocks": [
+            {
+              "id": "advanced-how-text",
+              "type": "markdown",
+              "text": "Compare two executions identical from B’s perspective: one has a completed write at A, the other does not. B must answer in both to guarantee availability, but the correct linearizable result differs. No local decision guarantees both. A timeout can choose failure, not discover the missing state."
+            },
+            {
+              "id": "advanced-sim",
+              "type": "simulation",
+              "component": "cap-partition-v1",
+              "config": {
+                "initialValue": 1,
+                "updatedValue": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": "advanced-examples",
+          "kind": "examples",
+          "title": "Examples",
+          "blocks": [
+            {
+              "id": "advanced-examples-text",
+              "type": "markdown",
+              "text": "For a multi-region ledger, define write authority, fencing, failover and reconciliation. A minority partition should not independently commit conflicting ownership decisions. A stale read may be allowed only on an explicitly weaker read path."
+            }
+          ]
+        },
+        {
+          "id": "advanced-deep-dive",
+          "kind": "deep-dive",
+          "title": "Deep Dive",
+          "blocks": [
+            {
+              "id": "advanced-deep-dive-text",
+              "type": "markdown",
+              "text": "PACELC adds a useful design lens: during partitions consider availability versus consistency; otherwise consider latency versus consistency. It is not a substitute for specifying exact guarantees."
+            }
+          ]
+        },
+        {
+          "id": "advanced-common-mistakes",
+          "kind": "common-mistakes",
+          "title": "Common Mistakes",
+          "blocks": [
+            {
+              "id": "advanced-common-mistakes-text",
+              "type": "markdown",
+              "text": "Do not confuse CAP consistency with ACID consistency, or CAP availability with a monthly uptime percentage. A successful stale response is not necessarily correct for your business operation."
+            }
+          ]
+        },
+        {
+          "id": "advanced-practice",
+          "kind": "practice",
+          "title": "Practice",
+          "blocks": [
+            {
+              "id": "advanced-practice-text",
+              "type": "markdown",
+              "text": "Explain the behavior of each replica before, during and after a network partition."
+            },
+            {
+              "id": "advanced-exercise",
+              "type": "exercise",
+              "scenario": "Two regions attempt to reserve the last item while disconnected.",
+              "requirements": [
+                "Prevent overselling",
+                "Explain behavior in each region"
+              ],
+              "hints": [
+                "Identify the authoritative writer"
+              ],
+              "solution": "Require an atomic reservation at the authoritative store; reject or defer when authority cannot be established. Reconcile retries using an idempotency key."
+            }
+          ]
+        },
+        {
+          "id": "advanced-interview",
+          "kind": "interview",
+          "title": "Interview",
+          "blocks": [
+            {
+              "id": "advanced-interview-text",
+              "type": "markdown",
+              "text": "State the partition assumption first, then explain the consistency and availability trade-off using a concrete operation."
+            },
+            {
+              "id": "advanced-interview-q",
+              "type": "interview",
+              "question": "Why cannot a replica guarantee both CAP consistency and availability during a partition?",
+              "answer": "It cannot know whether a remote write completed. Answering may be stale; refusing sacrifices availability."
+            }
+          ]
+        },
+        {
+          "id": "advanced-summary",
+          "kind": "summary",
+          "title": "Summary",
+          "blocks": [
+            {
+              "id": "advanced-summary-text",
+              "type": "markdown",
+              "text": "Reason about impossibility and trade-offs. Specify the guarantee, failure condition and business impact."
+            },
+            {
+              "id": "advanced-flash",
+              "type": "flashcard",
+              "front": "When does the CAP trade-off become unavoidable?",
+              "back": "During a network partition, when both guarantees are demanded."
+            }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 80,
+        "questions": [
+          {
+            "id": "advanced-q0",
+            "question": "What does CAP consistency mean?",
+            "options": [
+              "Linearizability",
+              "All data is encrypted",
+              "Every request is fast"
+            ],
+            "correctIndex": 0,
+            "explanation": "Linearizability respects real-time ordering."
+          },
+          {
+            "id": "advanced-q1",
+            "question": "A replica cannot contact the writer. What can preserve consistency?",
+            "options": [
+              "Always return cached data",
+              "Reject a read that cannot be guaranteed current",
+              "Ignore the partition"
+            ],
+            "correctIndex": 1,
+            "explanation": "Refusing the read sacrifices availability rather than risking stale data."
+          },
+          {
+            "id": "advanced-q2",
+            "question": "Does quorum overlap alone prove linearizability?",
+            "options": [
+              "Yes",
+              "No"
+            ],
+            "correctIndex": 1,
+            "explanation": "The full protocol and its ordering guarantees matter."
+          }
+        ]
+      }
+    }
+  ]
+}

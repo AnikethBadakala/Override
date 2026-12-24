@@ -1,0 +1,134 @@
+.state-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.5rem;
+  padding: 2.25rem 1.5rem;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.state-box h3 {
+  font-size: 1rem;
+  color: var(--color-text);
+}
+
+.state-box p {
+  font-size: 0.875rem;
+  max-width: 420px;
+}
+
+.state-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--color-lavender-light);
+  color: var(--color-lavender-dark);
+  display: grid;
+  place-items: center;
+  margin-bottom: 0.25rem;
+}
+
+[data-theme='dark'] .state-icon {
+  color: #c8c5ff;
+}
+
+.state-icon.error {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.state-action {
+  margin-top: 0.5rem;
+}
+
+.spinner {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 3px solid var(--color-lavender-light);
+  border-top-color: var(--color-lavender);
+  animation: override-spin 0.8s linear infinite;
+}
+
+@keyframes override-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(15, 18, 22, 0.55);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.modal-panel {
+  width: min(760px, 100%);
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.modal-body {
+  padding: 1.25rem;
+  overflow: auto;
+}
+
+.toast {
+  position: fixed;
+  bottom: 1.25rem;
+  right: 1.25rem;
+  z-index: 70;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.7rem 0.95rem;
+  border-radius: var(--radius-md);
+  background: var(--color-nav-bg);
+  color: #ffffff;
+  font-size: 0.85rem;
+  box-shadow: var(--shadow-md);
+}
+
+.toast-success svg {
+  color: #4ade80;
+}
+
+.toast-info svg {
+  color: var(--color-peach);
+}
+
+.toast-close {
+  border: none;
+  background: transparent;
+  color: var(--color-nav-muted);
+  display: grid;
+  place-items: center;
+  padding: 0.15rem;
+}
+
+.toast-close:hover {
+  color: #ffffff;
+}
