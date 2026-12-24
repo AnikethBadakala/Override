@@ -2,108 +2,75 @@
 
 **Surpass Your Limits.**
 
-OVERRIDE is a gamified, interactive software engineering learning platform built as a simple modular monolith in a monorepo.
+OVERRIDE is a gamified learning platform for software engineering.  
+It is live at: **https://override-17g.pages.dev**
 
-> **Status:** Phase 1 complete (project initialization and foundation). Database, authentication, learning features, and final UI are intentionally deferred to later phases.
+---
 
-## Planned Application Screens
+## What's Inside
 
-1. Dashboard
-2. Library
-3. Learning Workspace
-4. My Learning
-5. Admin
+1. **Dashboard** — See your streak, progress, and quick stats.
+2. **Library** — Browse engineering topics and lessons.
+3. **Learning Workspace** — Read lessons, view diagrams, try interactive simulations, and take quizzes.
+4. **My Learning** — Track your saved and completed lessons.
+5. **Admin** — Manage access and content (admin only).
 
-## Tech Stack
+Light and dark themes, works on desktop and mobile.
 
-- **Frontend:** React, TypeScript, Vite (hosting target: Cloudflare Pages)
-- **Backend:** ASP.NET Core Web API, .NET 10 LTS, C# (hosting target: Render via Docker)
-- **Planned Data & Auth:** EF Core + Npgsql, Supabase PostgreSQL, Supabase Auth, Supabase Storage
-- **Version Control:** Git & GitHub
+---
 
-## Repository Structure
+## How It's Built
+
+- **Frontend:** React + TypeScript + Vite → hosted on **Cloudflare Pages**
+- **Backend:** ASP.NET Core (.NET 10) → hosted on **Render** (Docker)
+- **Database:** PostgreSQL → hosted on **Supabase**
 
 ```text
 Override/
-├── frontend/                  # React + TypeScript + Vite application
-│   ├── src/
-│   │   ├── app/               # App shell and top-level styling
-│   │   ├── components/        # Shared UI components
-│   │   ├── features/          # Feature/screen modules (future phases)
-│   │   ├── lib/               # API client and utilities
-│   │   └── types/             # Shared TypeScript types
-│   ├── .env.example           # Frontend environment variable template
-│   └── package.json
-├── backend/                   # ASP.NET Core (.NET 10) modular monolith
-│   ├── Override.sln
-│   ├── Override.Api/
-│   │   ├── Configuration/     # CORS and service configuration helpers
-│   │   ├── Endpoints/         # Minimal API endpoint mappings
-│   │   ├── Modules/           # Domain modules (future phases)
-│   │   ├── Program.cs
-│   │   ├── appsettings.json
-│   │   └── appsettings.Development.json
-│   ├── .env.example           # Backend environment variable template
-│   └── Dockerfile             # Multi-stage Docker build for Render
-├── docs/
-│   └── reports/
-│       └── phase-01-completion.md
-├── .editorconfig
-├── .gitignore
-└── README.md
+├── frontend/     # The website (React + Vite)
+├── backend/      # The API (.NET 10)
+├── docs/         # Deployment guide and reports
+└── render.yaml   # Render hosting config
 ```
 
-## Prerequisites
+---
 
-- [Node.js](https://nodejs.org/) 20+ (LTS recommended) and npm
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- Git
+## Run It Locally
 
-## Local Setup
+You need **Node.js 20+** and **.NET 10 SDK**.
 
-### 1. Environment Variables
-
-Copy the template files if you want to override defaults:
-
-```bash
-# Frontend (optional for default local ports)
-cp frontend/.env.example frontend/.env.local
-```
-
-Backend development defaults are configured in `backend/Override.Api/appsettings.Development.json` and `backend/Override.Api/Properties/launchSettings.json`. See `backend/.env.example` for supported environment variables.
-
-> Never commit `.env`, `.env.local`, or any credentials.
-
-### 2. Run the Backend
-
-From the repository root:
-
+### 1. Start the backend
 ```bash
 dotnet run --project backend/Override.Api
 ```
+Runs at `http://localhost:5180` (health check: `/api/health`).
 
-- Default URL: `http://localhost:5180`
-- Health endpoint: `GET http://localhost:5180/api/health`
-
-### 3. Run the Frontend
-
-In a second terminal, from the repository root:
-
+### 2. Start the frontend
+Open a second terminal:
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
+Runs at `http://localhost:5173`.
 
-- Default URL: `http://localhost:5173`
-- On load, the app calls `GET http://localhost:5180/api/health` and displays the backend status.
+> Keep secrets and `.env.local` files out of git.
 
-## Build Commands
+---
+
+## Build
 
 ```bash
-# Build frontend
+# Frontend
 cd frontend && npm run build
 
-# Build backend
+# Backend
 dotnet build backend/Override.sln
 ```
+
+---
+
+## Deployment
+
+- Frontend deploys automatically to **Cloudflare Pages** whenever you push to `main`.
+- For full setup instructions (Supabase, Render, Cloudflare), see [docs/deployment-guide.md](docs/deployment-guide.md).
