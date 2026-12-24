@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
@@ -27,7 +27,47 @@ import type {
   SimulationBlockData,
 } from '../types';
 import { CapPartitionSimulation } from './workspace/CapPartitionSimulation';
-import { MermaidDiagram } from './workspace/MermaidDiagram';
+
+// Lazy-load Mermaid so the heavy diagram bundle is only fetched when a lesson uses it.
+const LazyMermaidDiagram = lazy(() =>
+  import('./workspace/MermaidDiagram').then((m) => ({ default: m.MermaidDiagram })),
+);
+
+const TOKEN_REGEX =
+  /(\/\/.*$|#.*$|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:const|let|var|function|return|if|else|for|while|switch|case|break|class|public|private|protected|static|async|await|new|import|export|from|type|interface|record|using|namespace|true|false|null|undefined|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|JOIN)\b|\b\d+(?:\.\d+)?\b)/gm;
+
+function highlightLine(line: string, lineKey: number): ReactNode[] {
+  const parts: ReactNode[] = [];
+  let lastIndex = 0;
+  TOKEN_REGEX.lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = TOKEN_REGEX.exec(line)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(line.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    let cls = 'tok-kw';
+    if (token.startsWith('//') || token.startsWith('/*') || token.startsWith('#')) {
+      cls = 'tok-cm';
+    } else if (token.startsWith('"') || token.startsWith("'") || token.startsWith('`')) {
+      cls = 'tok-str';
+    } else if (/^\d/.test(token)) {
+      cls = 'tok-num';
+    }
+    parts.push(
+      <span key={`${lineKey}-${match.index}`} className={cls}>
+        {token}
+      </span>,
+    );
+    lastIndex = match.index + token.length;
+  }
+
+  if (lastIndex < line.length) {
+    parts.push(line.slice(lastIndex));
+  }
+  return parts;
+}
 
 function CodeBlock({ language, code, explanation, runInstructions }: CodeBlockData) {
   const [copied, setCopied] = useState(false);
@@ -41,6 +81,8 @@ function CodeBlock({ language, code, explanation, runInstructions }: CodeBlockDa
       setCopied(false);
     }
   };
+
+  const lines = code.split('\n');
 
   return (
     <div className="code-block-card">
@@ -57,7 +99,14 @@ function CodeBlock({ language, code, explanation, runInstructions }: CodeBlockDa
         </button>
       </div>
       <pre className="code-pre">
-        <code>{code}</code>
+        <code>
+          {lines.map((line, idx) => (
+            <span key={idx}>
+              {highlightLine(line, idx)}
+              {idx < lines.length - 1 ? '\n' : ''}
+            </span>
+          ))}
+        </code>
       </pre>
       {explanation ? <p className="code-note">{explanation}</p> : null}
       {runInstructions ? (
@@ -246,7 +295,17 @@ export function ContentBlockRenderer({ block }: { block: LessonBlock }) {
       return <CodeBlock {...(block as CodeBlockData)} />;
     case 'mermaid': {
       const mb = block as MermaidBlockData;
-      return <MermaidDiagram diagram={mb.diagram} description={mb.description} />;
+      return (
+        <Suspense
+          fallback={
+            <div className="mermaid-card">
+              <p className="stat-subtext">Loading diagram viewer...</p>
+            </div>
+          }
+        >
+          <LazyMermaidDiagram diagram={mb.diagram} description={mb.description} />
+        </Suspense>
+      );
     }
     case 'exercise':
       return <ExerciseCard block={block as ExerciseBlockData} />;

@@ -334,6 +334,24 @@
   line-height: 1.55;
 }
 
+.tok-kw {
+  color: #b4b0ff;
+  font-weight: 500;
+}
+
+.tok-str {
+  color: #9be9a8;
+}
+
+.tok-num {
+  color: #ffb579;
+}
+
+.tok-cm {
+  color: #8b949e;
+  font-style: italic;
+}
+
 .code-note,
 .code-run {
   margin: 0;

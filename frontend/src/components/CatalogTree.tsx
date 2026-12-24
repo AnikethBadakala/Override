@@ -131,7 +131,6 @@ function TopicCard({
               {topic.progress === 'Completed' ? <CheckCircle2 size={12} /> : null}
               {topic.progress}
             </span>
-            <span className="topic-id">{topic.nodeId}</span>
           </div>
 
           <h4>{topic.name}</h4>
@@ -263,8 +262,7 @@ export function TopicTree({
               <div className="tree-track-body">
                 {track.modules.length === 0 ? (
                   <p className="tree-empty-note">
-                    Representative topics for this track are deferred to Phase 3 database import.
-                    Catalog Track ID preserved: <code>{track.nodeId}</code>
+                    Lessons for this track will be available soon.
                   </p>
                 ) : (
                   track.modules.map((mod) => {

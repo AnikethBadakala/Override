@@ -36,7 +36,21 @@ export function DashboardPage() {
 
   return (
     <div className="dashboard-page">
-      <MotivationalHero quotes={QUOTES} />
+      <div className="bento-grid-main">
+        <div className="span-8">
+          <MotivationalHero quotes={QUOTES} />
+        </div>
+
+        <BentoCard className="span-4 weekly-card">
+          <div className="bento-card-header">
+            <h2>Weekly Activity</h2>
+            <span className="badge badge-neutral">
+              {MOCK_USER_STATS.weeklyMinutesTotal} min
+            </span>
+          </div>
+          <ActivityChart data={WEEKLY_ACTIVITY} />
+        </BentoCard>
+      </div>
 
       <div className="stats-row">
         <StatCard
@@ -44,7 +58,7 @@ export function DashboardPage() {
           value={`${MOCK_USER_STATS.streakDays} days`}
           subtext="Keep showing up"
           icon={<Flame size={20} />}
-          tone="peach"
+          tone="coral"
         />
         <StatCard
           label={`Level ${MOCK_USER_STATS.level}`}
@@ -71,17 +85,15 @@ export function DashboardPage() {
 
       <div className="bento-grid-main">
         <BentoCard className="span-7 continue-card" tone="peach">
-          <div>
-            <div className="continue-top">
-              <div>
-                <span className="badge badge-amber">Continue Learning</span>
-                <h2>CAP Theorem</h2>
-                <p className="continue-desc">
-                  Distributed systems and cloud · Beginner · Interactive partition simulation ready
-                </p>
-              </div>
-              <span className="badge badge-mint">Pilot Lesson</span>
+          <div className="continue-top">
+            <div>
+              <span className="badge badge-lavender">Continue Learning</span>
+              <h2>CAP Theorem</h2>
+              <p className="continue-desc">
+                Distributed systems and cloud · Beginner · Partition simulation ready
+              </p>
             </div>
+            <span className="badge badge-mint">Pilot</span>
           </div>
 
           <div className="continue-footer">
@@ -123,16 +135,6 @@ export function DashboardPage() {
 
         <BentoCard className="span-6">
           <div className="bento-card-header">
-            <h2>Weekly Learning Activity</h2>
-            <span className="badge badge-neutral">
-              {MOCK_USER_STATS.weeklyMinutesTotal} min total · mock
-            </span>
-          </div>
-          <ActivityChart data={WEEKLY_ACTIVITY} />
-        </BentoCard>
-
-        <BentoCard className="span-6">
-          <div className="bento-card-header">
             <h2>Active Learning Tracks</h2>
             <Link to="/library" className="header-link">
               Browse Library <ArrowRight size={14} />
@@ -153,7 +155,7 @@ export function DashboardPage() {
           </div>
         </BentoCard>
 
-        <BentoCard className="span-7">
+        <BentoCard className="span-6">
           <div className="bento-card-header">
             <h2>Recent Learning Activity</h2>
             <span className="badge badge-neutral">Sample data</span>
@@ -170,23 +172,15 @@ export function DashboardPage() {
               </div>
             ))}
           </div>
-        </BentoCard>
 
-        <BentoCard className="span-5" tone="mint">
-          <div className="bento-card-header">
-            <h2>Level Progression</h2>
-            <span className="badge badge-amber">Lv. {MOCK_USER_STATS.level}</span>
-          </div>
-          <p className="continue-desc" style={{ marginBottom: '0.9rem' }}>
-            {xpIntoLevel} / {xpSpan} XP toward Level {MOCK_USER_STATS.level + 1}. Keep your streak
-            alive by finishing one section or revision today.
-          </p>
-          <ProgressBar value={levelProgressPct} tone="mint" label="Level XP progress" />
-          <div className="continue-footer" style={{ marginTop: '1rem' }}>
-            <span className="stat-subtext">Mock progress until Phase 3 backend persistence</span>
-            <Link to="/my-learning" className="header-link">
-              My Learning <ArrowRight size={14} />
-            </Link>
+          <div className="level-inline">
+            <div className="progress-meta">
+              <span>Level {MOCK_USER_STATS.level} Progression</span>
+              <span>
+                {xpIntoLevel} / {xpSpan} XP
+              </span>
+            </div>
+            <ProgressBar value={levelProgressPct} tone="lavender" size="sm" label="Level XP progress" />
           </div>
         </BentoCard>
       </div>

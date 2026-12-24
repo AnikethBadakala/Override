@@ -145,7 +145,6 @@ export function LearningWorkspacePage() {
         <div className="workspace-header-left">
           <div className="workspace-header-meta">
             <span className="badge badge-lavender">Rev {lesson.revision}</span>
-            <span className="topic-id">{lesson.topicId}</span>
             <span className="topic-meta-item">
               <Clock size={13} /> {currentLevelData.estimatedMinutes} min
             </span>

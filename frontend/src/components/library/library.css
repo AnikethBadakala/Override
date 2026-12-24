@@ -46,9 +46,9 @@
   pointer-events: none;
 }
 
-.search-input {
-  padding-left: 2.35rem;
-  padding-right: 2.1rem;
+.search-bar .search-input {
+  padding-left: 2.5rem;
+  padding-right: 2.2rem;
 }
 
 .search-clear {

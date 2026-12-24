@@ -15,33 +15,33 @@
   --color-peach-dark: #e59352;
   --color-peach-light: #fff0df;
 
-  /* Supporting Modern Bento Accents (Matte Finish) */
-  --color-mint: #2ba882;
-  --color-mint-dark: #166e53;
-  --color-mint-light: #d5f2e8;
-  --color-mint-tile: #c9efe2;
-  --color-mint-border: #9adcc6;
+  /* Supporting Modern Bento Accents (Matte Finish, Distinct Hues) */
+  --color-mint: #12a58c;
+  --color-mint-dark: #0b6e5d;
+  --color-mint-light: #ccf2ea;
+  --color-mint-tile: #b9ebe0;
+  --color-mint-border: #6ccdb9;
 
-  --color-sky: #3d92db;
-  --color-sky-dark: #1d64a1;
-  --color-sky-light: #dceefb;
-  --color-sky-tile: #cee6fa;
-  --color-sky-border: #9bc9f0;
+  --color-sky: #2b8be0;
+  --color-sky-dark: #185c9c;
+  --color-sky-light: #d6eafd;
+  --color-sky-tile: #c0e0fc;
+  --color-sky-border: #7cb9f0;
 
-  --color-amber: #e29e19;
-  --color-amber-dark: #8c5f08;
-  --color-amber-light: #fcefc7;
-  --color-amber-tile: #fbe6aa;
-  --color-amber-border: #edd078;
+  --color-amber: #e2a214;
+  --color-amber-dark: #8c6005;
+  --color-amber-light: #fdefc0;
+  --color-amber-tile: #fbe49d;
+  --color-amber-border: #e5c35e;
 
-  --color-coral: #e46a6e;
-  --color-coral-dark: #a6353a;
-  --color-coral-light: #fce0e1;
-  --color-coral-tile: #fad4d5;
-  --color-coral-border: #eeaaaa;
+  --color-coral: #e54d7a;
+  --color-coral-dark: #a0254b;
+  --color-coral-light: #fde0e9;
+  --color-coral-tile: #f9cbd9;
+  --color-coral-border: #ea8ca9;
 
-  --color-peach-tile: #ffd9b8;
-  --color-peach-border: #f3b582;
+  --color-peach-tile: #ffd5ad;
+  --color-peach-border: #f2a968;
 
   /* Light Theme Surface Tokens (Default) */
   --color-canvas: #fafafa;
@@ -128,9 +128,9 @@
   --color-amber-light: #3b2f16;
   --color-amber-tile: #3f3117;
   --color-amber-border: #7c6025;
-  --color-coral-light: #422124;
-  --color-coral-tile: #462326;
-  --color-coral-border: #854046;
+  --color-coral-light: #441f2f;
+  --color-coral-tile: #4a2234;
+  --color-coral-border: #9a4569;
 
   --color-success-bg: #143322;
   --color-success: #4ade80;
