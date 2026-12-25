@@ -2,11 +2,11 @@
 
 :root {
   /* Brand & Accent Tokens */
-  --color-nav-bg: #282c30;
-  --color-nav-hover: #353a40;
-  --color-nav-active: #3c4248;
-  --color-nav-text: #e6e8ec;
-  --color-nav-muted: #9aa0a6;
+  --color-nav-bg: #0d1526;
+  --color-nav-hover: #17233b;
+  --color-nav-active: #1f2e4d;
+  --color-nav-text: #e8ecf4;
+  --color-nav-muted: #98a6bd;
 
   --color-lavender: #8581d9;
   --color-lavender-dark: #6c67c4;
@@ -111,24 +111,24 @@
 
 [data-theme='dark'] {
   color-scheme: dark;
-  --color-nav-bg: #121519;
-  --color-nav-hover: #22272e;
-  --color-nav-active: #2c333c;
+  --color-nav-bg: #080e1a;
+  --color-nav-hover: #132038;
+  --color-nav-active: #1b2c4a;
 
-  /* Dark Theme Surface Tokens (Approved Hierarchy) */
-  --color-canvas: #171B20;
-  --color-surface: #2B323B;
-  --color-surface-elevated: #323A44;
-  --color-surface-subtle: #222831;
-  --color-surface-muted: #222831;
-  --color-surface-hover: #343C47;
-  --color-surface-selected: #312F54;
-  --color-input-bg: #1F252C;
-  --color-input-border: #485362;
-  --color-border: #485362;
-  --color-border-strong: #5B6778;
-  --color-container-border: #424B57;
-  --color-divider: #3B4450;
+  /* Dark Theme Surface Tokens (Midnight Blue Hierarchy) */
+  --color-canvas: #0d1526;
+  --color-surface: #182338;
+  --color-surface-elevated: #1f2d47;
+  --color-surface-subtle: #131c2e;
+  --color-surface-muted: #131c2e;
+  --color-surface-hover: #21304b;
+  --color-surface-selected: #282c56;
+  --color-input-bg: #101829;
+  --color-input-border: #334663;
+  --color-border: #334663;
+  --color-border-strong: #465d80;
+  --color-container-border: #273854;
+  --color-divider: #273854;
   --color-focus-ring: rgba(133, 129, 217, 0.36);
 
   --color-text: #f3f4f6;

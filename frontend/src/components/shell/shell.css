@@ -34,16 +34,65 @@
   min-width: 0;
 }
 
-.brand-logo {
-  width: 42px;
-  height: 42px;
-  display: block;
-  object-fit: contain;
+.anime-eye-logo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
+  line-height: 0;
+  transition: filter var(--transition-fast);
+}
+
+.anime-eye-header {
+  width: 66px;
+  height: 39px;
+}
+
+.anime-eye-auth {
+  width: 82px;
+  height: 48px;
+}
+
+.anime-eye-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.anime-eye-iris-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  clip-path: polygon(9% 34%, 20% 20%, 42% 15%, 64% 20%, 82% 33%, 91% 66%, 72% 76%, 46% 77%, 24% 72%, 10% 54%);
+}
+
+.anime-eye-iris {
+  border-radius: 50%;
+  object-fit: contain;
+  display: block;
   background: transparent;
   border: none;
   box-shadow: none;
   padding: 0;
+  transform: translate(0px, -1px);
+  filter: brightness(1.16) saturate(1.42) contrast(1.08);
+}
+
+.brand-refresh-btn:hover:not(:disabled) .anime-eye-logo {
+  filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.52));
+}
+
+.brand-logo {
+  width: 34px;
+  height: 34px;
 }
 
 .brand-copy {
@@ -294,9 +343,14 @@
 }
 
 @media (max-width: 1024px) {
+  .anime-eye-header {
+    width: 56px;
+    height: 33px;
+  }
+
   .brand-logo {
-    width: 36px;
-    height: 36px;
+    width: 29px;
+    height: 29px;
   }
 
   .brand-name {
@@ -373,9 +427,14 @@
 }
 
 @media (max-width: 640px) {
+  .anime-eye-header {
+    width: 50px;
+    height: 30px;
+  }
+
   .brand-logo {
-    width: 32px;
-    height: 32px;
+    width: 26px;
+    height: 26px;
   }
 
   .brand-name {

@@ -4,7 +4,7 @@
   align-items: center;
   justify-content: center;
   padding: 2rem 1rem;
-  background: var(--color-canvas);
+  background: radial-gradient(circle at 50% 25%, #162544 0%, #0d1526 55%, #070c16 100%);
   position: relative;
 }
 
@@ -41,15 +41,8 @@
 }
 
 .auth-brand-logo {
-  width: 52px;
-  height: 52px;
-  display: block;
-  object-fit: contain;
-  flex-shrink: 0;
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  padding: 0;
+  width: 44px;
+  height: 44px;
 }
 
 .auth-brand-title {

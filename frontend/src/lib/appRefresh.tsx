@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from './auth';
+import { FlameCanvas } from '../components/shell/FlameCanvas';
 import '../components/shell/refresh-overlay.css';
 
 type RefreshTask = () => Promise<void>;
@@ -197,6 +198,7 @@ export function AppRefreshProvider({ children }: { children: ReactNode }) {
             aria-live="polite"
             aria-busy={isRefreshing}
           >
+            <FlameCanvas active={phase === 'entering' || phase === 'centered' || phase === 'fading'} />
             <div className="refresh-stage">
               <div
                 className="refresh-logo-traveler"

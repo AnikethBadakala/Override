@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, Eye, EyeOff, KeyRound, Loader2, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { useTheme } from '../../lib/theme';
+import { AnimeEyeLogo } from '../../components/shell/AnimeEyeLogo';
 import './auth.css';
 
 export function AuthPage() {
@@ -64,14 +65,7 @@ export function AuthPage() {
 
       <div className="auth-card">
         <div className="auth-brand">
-          <img
-            src="/logo.png"
-            className="auth-brand-logo"
-            alt=""
-            width={52}
-            height={52}
-            aria-hidden="true"
-          />
+          <AnimeEyeLogo size="auth" />
           <div>
             <span className="auth-brand-title">OVERRIDE</span>
             <span className="auth-brand-sub">Surpass Your Limits.</span>

@@ -23,6 +23,7 @@ import { fetchHealth, fetchLearningDashboard } from '../lib/api';
 import { useAppRefresh } from '../lib/appRefresh';
 import { useAuth } from '../lib/auth';
 import { useTheme } from '../lib/theme';
+import { AnimeEyeLogo } from './shell/AnimeEyeLogo';
 import './shell/shell.css';
 
 type ApiHealthStatus = 'checking' | 'online' | 'offline';
@@ -135,15 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               aria-label="Refresh application"
               title="Refresh application"
             >
-              <img
-                ref={logoRef}
-                src="/logo.png"
-                className="brand-logo"
-                alt=""
-                width={42}
-                height={42}
-                aria-hidden="true"
-              />
+              <AnimeEyeLogo imgRef={logoRef} size="header" />
             </button>
             <div className="brand-copy">
               <span className="brand-name">OVERRIDE</span>

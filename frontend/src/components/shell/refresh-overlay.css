@@ -6,7 +6,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
+  border-radius: 50% / 55%;
   cursor: pointer;
   flex-shrink: 0;
   transition: transform var(--transition-fast), opacity var(--transition-fast);
@@ -30,7 +30,7 @@
   outline-offset: 4px;
 }
 
-/* Fullscreen Refresh Overlay */
+/* Fullscreen Refresh Overlay — Atmospheric Ember Backdrop */
 .refresh-overlay {
   position: fixed;
   inset: 0;
@@ -39,7 +39,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: rgba(229, 233, 240, 0.76);
+  background:
+    radial-gradient(circle at 50% 46%, rgba(234, 88, 12, 0.2) 0%, rgba(18, 20, 26, 0.76) 44%, rgba(10, 12, 16, 0.88) 100%);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   opacity: 0;
@@ -48,7 +49,8 @@
 }
 
 [data-theme='dark'] .refresh-overlay {
-  background: rgba(15, 19, 24, 0.8);
+  background:
+    radial-gradient(circle at 50% 46%, rgba(234, 88, 12, 0.22) 0%, rgba(10, 12, 16, 0.84) 44%, rgba(6, 7, 10, 0.94) 100%);
 }
 
 .refresh-overlay.is-visible {
@@ -60,17 +62,30 @@
   transition: opacity 260ms ease;
 }
 
+.refresh-flame-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+  mix-blend-mode: screen;
+}
+
 .refresh-stage {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1.15rem;
+  gap: 1.5rem;
   text-align: center;
   padding: 1.5rem;
 }
 
 .refresh-logo-traveler {
+  position: relative;
   width: 140px;
   height: 140px;
   display: flex;
@@ -81,7 +96,129 @@
   will-change: transform;
 }
 
+/* Swirling Flame / Chakra Aura */
+.refresh-flame-fx {
+  position: absolute;
+  inset: -42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.refresh-flame-aura {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 196, 77, 0.52) 0%,
+    rgba(255, 107, 26, 0.42) 38%,
+    rgba(220, 38, 38, 0.26) 62%,
+    transparent 76%
+  );
+  filter: blur(14px);
+  animation: override-aura-pulse 1.35s ease-in-out infinite !important;
+}
+
+.refresh-flame-ring {
+  position: absolute;
+  inset: 22px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(255, 190, 60, 0.92) 38deg,
+    rgba(255, 90, 20, 0.9) 82deg,
+    rgba(220, 38, 38, 0.55) 128deg,
+    transparent 165deg,
+    rgba(255, 140, 30, 0.78) 220deg,
+    rgba(255, 200, 80, 0.85) 268deg,
+    rgba(220, 38, 38, 0.45) 318deg,
+    transparent 360deg
+  );
+  -webkit-mask: radial-gradient(circle, transparent 54%, #000 62%, #000 84%, transparent 100%);
+  mask: radial-gradient(circle, transparent 54%, #000 62%, #000 84%, transparent 100%);
+  filter: blur(4px);
+  opacity: 0.92;
+  animation: override-logo-spin-reverse 0.95s linear infinite !important;
+}
+
+.refresh-flame-ring--outer {
+  inset: 4px;
+  opacity: 0.55;
+  filter: blur(9px);
+  animation: override-logo-spin 1.85s linear infinite !important;
+}
+
+/* Rising Ember Sparks */
+.refresh-ember {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fef08a 0%, #fb923c 55%, rgba(220, 38, 38, 0) 100%);
+  box-shadow: 0 0 8px rgba(251, 146, 60, 0.9);
+  opacity: 0;
+  animation-name: override-ember-rise !important;
+  animation-timing-function: ease-out !important;
+  animation-iteration-count: infinite !important;
+}
+
+.refresh-ember--1 {
+  left: 18%;
+  bottom: 24%;
+  animation-duration: 1.25s !important;
+  animation-delay: 0s !important;
+}
+
+.refresh-ember--2 {
+  right: 16%;
+  bottom: 30%;
+  width: 5px;
+  height: 5px;
+  animation-duration: 1.4s !important;
+  animation-delay: 0.25s !important;
+}
+
+.refresh-ember--3 {
+  left: 34%;
+  bottom: 12%;
+  width: 4px;
+  height: 4px;
+  animation-duration: 1.15s !important;
+  animation-delay: 0.45s !important;
+}
+
+.refresh-ember--4 {
+  right: 28%;
+  bottom: 16%;
+  animation-duration: 1.35s !important;
+  animation-delay: 0.6s !important;
+}
+
+.refresh-ember--5 {
+  left: 10%;
+  bottom: 46%;
+  width: 4px;
+  height: 4px;
+  animation-duration: 1.5s !important;
+  animation-delay: 0.8s !important;
+}
+
+.refresh-ember--6 {
+  right: 10%;
+  bottom: 48%;
+  width: 5px;
+  height: 5px;
+  animation-duration: 1.2s !important;
+  animation-delay: 0.35s !important;
+}
+
 .refresh-logo-img {
+  position: relative;
+  z-index: 3;
   width: 140px;
   height: 140px;
   object-fit: contain;
@@ -89,12 +226,13 @@
   background: transparent;
   border: none;
   box-shadow: none;
-  filter: drop-shadow(0 0 18px rgba(220, 38, 38, 0.28));
+  transform-origin: center center;
+  filter: brightness(1.16) saturate(1.42) contrast(1.08) drop-shadow(0 0 18px rgba(239, 68, 68, 0.52));
   will-change: transform;
 }
 
 .refresh-logo-img.is-spinning {
-  animation: override-logo-spin 1.15s linear infinite;
+  animation: override-logo-spin 1.1s linear infinite !important;
 }
 
 @keyframes override-logo-spin {
@@ -106,7 +244,44 @@
   }
 }
 
+@keyframes override-logo-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes override-aura-pulse {
+  0%,
+  100% {
+    transform: scale(0.95);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes override-ember-rise {
+  0% {
+    transform: translateY(0) scale(1);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-58px) scale(0.35);
+    opacity: 0;
+  }
+}
+
 .refresh-copy {
+  position: relative;
+  z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -125,15 +300,17 @@
   font-family: var(--font-heading);
   font-weight: 800;
   font-size: 1.55rem;
-  letter-spacing: 0.14em;
-  color: var(--color-text);
+  letter-spacing: 0.16em;
+  color: #000000;
+  text-shadow: 0 0 14px rgba(255, 255, 255, 0.55), 0 0 24px rgba(255, 160, 60, 0.45);
   line-height: 1.1;
 }
 
 .refresh-status-text {
   font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--color-text-secondary);
+  font-weight: 700;
+  color: #111111;
+  text-shadow: 0 0 10px rgba(255, 255, 255, 0.55);
 }
 
 .refresh-error-card {
@@ -168,6 +345,10 @@
     height: 110px;
   }
 
+  .refresh-flame-fx {
+    inset: -34px;
+  }
+
   .refresh-brand-title {
     font-size: 1.3rem;
   }
@@ -179,8 +360,12 @@
     transform: none !important;
   }
 
+  /* Keep explicit user-triggered refresh spin active at a gentle pace */
   .refresh-logo-img.is-spinning {
-    animation: none;
+    animation-name: override-logo-spin !important;
+    animation-duration: 1.6s !important;
+    animation-timing-function: linear !important;
+    animation-iteration-count: infinite !important;
   }
 
   .refresh-copy {
