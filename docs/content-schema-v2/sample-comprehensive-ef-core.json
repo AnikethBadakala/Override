@@ -1,0 +1,172 @@
+{
+  "schemaVersion": "2.1",
+  "topicScope": "comprehensive",
+  "title": "Entity Framework Core (Structural Sample)",
+  "description": "Schema integration test sample demonstrating chapters, nested subtopics, and subtopic-level learning sections.",
+  "category": ".NET",
+  "collection": "Data Access",
+  "tags": ["ef-core", "orm", "dotnet", "sample"],
+  "sources": [
+    { "name": "Microsoft EF Core Docs", "locator": "https://learn.microsoft.com/en-us/ef/core/" }
+  ],
+  "levels": [
+    {
+      "level": "beginner",
+      "objectives": ["Understand DbContext basics and simple queries."],
+      "estimatedMinutes": 30,
+      "chapters": [
+        {
+          "id": "ef-beg-ch-intro",
+          "title": "Introduction",
+          "description": "Overview of ORM concepts in .NET.",
+          "sections": [
+            {
+              "id": "ef-beg-intro-what",
+              "kind": "what",
+              "title": "What is Entity Framework Core?",
+              "blocks": [
+                { "id": "ef-beg-b1", "type": "markdown", "text": "EF Core is a lightweight, extensible, cross-platform ORM for .NET." }
+              ]
+            }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 70,
+        "questions": [
+          { "id": "ef-bq1", "question": "What does EF Core stand for?", "options": ["Entity Framework Core", "Event Flow Core"], "correctIndex": 0, "explanation": "EF Core is Microsoft's modern ORM." },
+          { "id": "ef-bq2", "question": "Which class represents a database session?", "options": ["DbContext", "StreamReader"], "correctIndex": 0, "explanation": "DbContext coordinates queries and saves." },
+          { "id": "ef-bq3", "question": "Is EF Core cross-platform?", "options": ["Yes", "No"], "correctIndex": 0, "explanation": "Runs on Windows, Linux, and macOS." }
+        ]
+      }
+    },
+    {
+      "level": "intermediate",
+      "objectives": ["Manage DbContext lifetime and query loading strategies."],
+      "estimatedMinutes": 60,
+      "chapters": [
+        {
+          "id": "ef-int-ch-dbcontext",
+          "title": "DbContext",
+          "sections": [
+            {
+              "id": "ef-int-dbc-lifetime",
+              "kind": "usage",
+              "title": "Lifetime Management",
+              "blocks": [
+                { "id": "ef-int-b1", "type": "markdown", "text": "Register DbContext as Scoped in ASP.NET Core; it is not thread-safe." }
+              ]
+            }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 70,
+        "questions": [
+          { "id": "ef-iq1", "question": "Default DI lifetime for DbContext?", "options": ["Scoped", "Singleton"], "correctIndex": 0, "explanation": "DbContext is not thread-safe." },
+          { "id": "ef-iq2", "question": "Can you share one DbContext across parallel tasks?", "options": ["No", "Yes"], "correctIndex": 0, "explanation": "Concurrent operations throw exceptions." },
+          { "id": "ef-iq3", "question": "What reduces DbContext allocation cost?", "options": ["DbContext pooling", "Disabling GC"], "correctIndex": 0, "explanation": "AddDbContextPool reuses instances." }
+        ]
+      }
+    },
+    {
+      "level": "advanced",
+      "objectives": ["Optimize Change Tracking and Loading Strategies for production workloads."],
+      "estimatedMinutes": 120,
+      "chapters": [
+        {
+          "id": "ef-adv-ch-intro",
+          "title": "Introduction",
+          "sections": [
+            {
+              "id": "ef-adv-intro-arch",
+              "kind": "internal-working",
+              "title": "How EF Core Works",
+              "blocks": [
+                { "id": "ef-adv-b1", "type": "markdown", "text": "EF Core compiles LINQ expression trees into parameterized SQL and tracks entity snapshots." }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "ef-adv-ch-loading",
+          "title": "Loading Strategies",
+          "description": "Comparison of related-data loading approaches.",
+          "subtopics": [
+            {
+              "id": "ef-adv-sub-eager",
+              "title": "Eager Loading",
+              "sections": [
+                {
+                  "id": "ef-adv-eager-desc",
+                  "kind": "description",
+                  "title": "Description and Usage",
+                  "blocks": [
+                    { "id": "ef-adv-b2", "type": "markdown", "text": "Use `Include` and `ThenInclude` to load related entities in a single query (or split query)." }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "ef-adv-sub-lazy",
+              "title": "Lazy Loading",
+              "sections": [
+                {
+                  "id": "ef-adv-lazy-mistakes",
+                  "kind": "common-mistakes",
+                  "title": "Common Mistakes",
+                  "blocks": [
+                    { "id": "ef-adv-b3", "type": "markdown", "text": "Iterating navigation properties in loops triggers the N+1 query problem." }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "ef-adv-sub-explicit",
+              "title": "Explicit Loading",
+              "sections": [
+                {
+                  "id": "ef-adv-explicit-impl",
+                  "kind": "implementation",
+                  "title": "Implementation",
+                  "blocks": [
+                    {
+                      "id": "ef-adv-code1",
+                      "type": "code",
+                      "language": "csharp",
+                      "code": "await context.Entry(order).Collection(o => o.Items).LoadAsync();",
+                      "explanation": "Explicitly loads a collection navigation property on demand.",
+                      "runInstructions": "Execute inside an async service method with an active DbContext."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "ef-adv-sub-nplus1",
+              "title": "N+1 Query Problem",
+              "sections": [
+                {
+                  "id": "ef-adv-nplus1-prob",
+                  "kind": "problem",
+                  "title": "Problem and Solutions",
+                  "blocks": [
+                    { "id": "ef-adv-b4", "type": "markdown", "text": "Detect N+1 via SQL logging and resolve using projections or eager/split loading." }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 70,
+        "questions": [
+          { "id": "ef-aq1", "question": "Which method enables eager loading?", "options": ["Include", "Detach"], "correctIndex": 0, "explanation": "Include loads related navigations." },
+          { "id": "ef-aq2", "question": "What avoids Cartesian explosion in large graphs?", "options": ["AsSplitQuery", "Tracking all entities"], "correctIndex": 0, "explanation": "Split queries execute separate SQL statements per collection." },
+          { "id": "ef-aq3", "question": "Which query mode improves read-only throughput?", "options": ["AsNoTracking", "SaveChanges"], "correctIndex": 0, "explanation": "Skips change tracker snapshot overhead." }
+        ]
+      }
+    }
+  ]
+}

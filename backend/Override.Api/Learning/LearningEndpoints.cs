@@ -130,6 +130,13 @@ public static class LearningEndpoints
 
             var parsedPos = LearningService.ParsePositionReferenceId(lastVisit);
 
+            var hierarchyProgress = activeLesson is not null
+                ? Override.Api.Lessons.LessonHierarchy.ComputeLevelProgress(
+                    activeLesson.DocumentJson,
+                    difficulty,
+                    completedSectionIds.ToHashSet(StringComparer.Ordinal))
+                : null;
+
             return Results.Ok(new TopicProgressDetailDto(
                 TopicId: topicId,
                 DifficultyLevel: difficulty,
@@ -140,7 +147,8 @@ public static class LearningEndpoints
                 CompletedObjectiveIndices: completedObjectiveIndices,
                 LastVisitedSectionId: parsedPos?.SectionId,
                 PassedLevels: passedLevels,
-                LatestBestScorePercent: bestScore));
+                LatestBestScorePercent: bestScore,
+                HierarchyProgress: hierarchyProgress));
         }).RequireAuthorization(AuthPolicies.AuthenticatedUser)
           .WithName("GetTopicProgress");
 
@@ -548,11 +556,13 @@ public static class LearningEndpoints
                     t.LearningTrack,
                     t.ModuleName,
                     t.IsArchived,
+                    t.IsContentDeleted,
                     t.IsActiveLibrary,
                     b.BookmarkType,
                     b.DifficultyLevel,
                     b.SectionId,
                     b.SectionTitle,
+                    b.HierarchyPath,
                     b.LessonRevision,
                     b.CreatedAtUtc
                 }
@@ -590,32 +600,35 @@ public static class LearningEndpoints
                 var hasActiveLesson = activeLessonMap.TryGetValue(r.TopicId, out var activeLesson);
                 var isPublishedAndActive = hasActiveLesson && r.IsActiveLibrary && !r.IsArchived;
                 var effectiveSectionTitle = r.SectionTitle;
+                var effectiveHierarchyPath = r.HierarchyPath;
                 var sectionAvailable = true;
                 var availability = "Available";
 
-                if (r.IsArchived)
-                {
-                    availability = "Archived";
-                    sectionAvailable = false;
-                }
-                else if (!hasActiveLesson || !r.IsActiveLibrary)
+                if (r.IsContentDeleted || !hasActiveLesson || !r.IsActiveLibrary)
                 {
                     availability = "Unavailable";
+                    sectionAvailable = false;
+                }
+                else if (r.IsArchived)
+                {
+                    availability = "Archived";
                     sectionAvailable = false;
                 }
                 else if (string.Equals(r.BookmarkType, BookmarkTypes.Section, StringComparison.OrdinalIgnoreCase)
                          && !string.IsNullOrEmpty(r.SectionId))
                 {
                     // Check revision compatibility against active published revision using stable sectionId.
-                    var resolved = ResolveActiveSectionTitle(activeLesson!.DocumentJson, r.DifficultyLevel, r.SectionId);
-                    if (resolved is null)
+                    var (resolvedTitle, resolvedPath) = Override.Api.Lessons.LessonHierarchy.FindSection(
+                        activeLesson!.DocumentJson, r.DifficultyLevel, r.SectionId);
+                    if (resolvedTitle is null)
                     {
                         availability = "SectionRemoved";
                         sectionAvailable = false;
                     }
                     else
                     {
-                        effectiveSectionTitle = resolved;
+                        effectiveSectionTitle = resolvedTitle;
+                        effectiveHierarchyPath = resolvedPath ?? effectiveHierarchyPath;
                         sectionAvailable = true;
                     }
                 }
@@ -690,7 +703,8 @@ public static class LearningEndpoints
                     CategoryId: r.CategoryId,
                     ProgressStatus: progressStatus,
                     ProgressPercent: progressPercent,
-                    IsMastered: isMastered);
+                    IsMastered: isMastered,
+                    HierarchyPath: effectiveHierarchyPath);
             }).AsEnumerable();
 
             if (!string.IsNullOrWhiteSpace(q))
@@ -809,12 +823,19 @@ public static class LearningEndpoints
                 .FirstOrDefaultAsync(cancellationToken);
 
             var isAvailable = activeLesson is not null && topic.IsActiveLibrary && !topic.IsArchived;
+            string? hierarchyPath = string.IsNullOrWhiteSpace(request.HierarchyPath)
+                ? null
+                : request.HierarchyPath.Trim()[..Math.Min(1000, request.HierarchyPath.Trim().Length)];
             if (bmType == BookmarkTypes.Section && activeLesson is not null && sectionId is not null)
             {
-                var resolvedTitle = ResolveActiveSectionTitle(activeLesson.DocumentJson, difficultyLevel, sectionId);
+                var (resolvedTitle, resolvedPath) = Override.Api.Lessons.LessonHierarchy.FindSection(activeLesson.DocumentJson, difficultyLevel, sectionId);
                 if (resolvedTitle is not null)
                 {
                     sectionTitle = resolvedTitle;
+                }
+                if (resolvedPath is not null)
+                {
+                    hierarchyPath = resolvedPath.Length > 1000 ? resolvedPath[..1000] : resolvedPath;
                 }
             }
 
@@ -831,7 +852,8 @@ public static class LearningEndpoints
                     isAvailable ? "Available" : (topic.IsArchived ? "Archived" : "Unavailable"),
                     existing.CreatedAtUtc, existing.BookmarkType, existing.DifficultyLevel,
                     existing.SectionId, existing.SectionTitle, existing.LessonRevision,
-                    activeLesson?.Revision, isAvailable, topic.CategoryId));
+                    activeLesson?.Revision, isAvailable, topic.CategoryId,
+                    HierarchyPath: existing.HierarchyPath ?? hierarchyPath));
             }
 
             var bm = new Bookmark
@@ -843,6 +865,7 @@ public static class LearningEndpoints
                 DifficultyLevel = difficultyLevel,
                 SectionId = sectionId,
                 SectionTitle = sectionTitle,
+                HierarchyPath = hierarchyPath,
                 LessonRevision = request.LessonRevision ?? activeLesson?.Revision,
                 TargetKey = targetKey,
                 CreatedAtUtc = DateTimeOffset.UtcNow
@@ -855,7 +878,8 @@ public static class LearningEndpoints
                 isAvailable ? "Available" : (topic.IsArchived ? "Archived" : "Unavailable"),
                 bm.CreatedAtUtc, bm.BookmarkType, bm.DifficultyLevel,
                 bm.SectionId, bm.SectionTitle, bm.LessonRevision,
-                activeLesson?.Revision, isAvailable, topic.CategoryId));
+                activeLesson?.Revision, isAvailable, topic.CategoryId,
+                HierarchyPath: bm.HierarchyPath));
         }).RequireAuthorization(AuthPolicies.AuthenticatedUser)
           .WithName("CreateBookmark");
 
@@ -1902,75 +1926,9 @@ public static class LearningEndpoints
         _ => activityType
     };
 
-    private static string? ResolveActiveSectionTitle(string documentJson, string? difficultyLevel, string sectionId)
-    {
-        try
-        {
-            using var doc = System.Text.Json.JsonDocument.Parse(documentJson);
-            if (!doc.RootElement.TryGetProperty("levels", out var levelsEl) || levelsEl.ValueKind != System.Text.Json.JsonValueKind.Array)
-            {
-                return null;
-            }
+    private static string? ResolveActiveSectionTitle(string documentJson, string? difficultyLevel, string sectionId) =>
+        Override.Api.Lessons.LessonHierarchy.FindSection(documentJson, difficultyLevel, sectionId).Title;
 
-            foreach (var lvl in levelsEl.EnumerateArray())
-            {
-                if (lvl.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
-                var lvlName = lvl.TryGetProperty("level", out var lp) ? lp.GetString() : null;
-                if (!string.IsNullOrEmpty(difficultyLevel) && !string.Equals(lvlName, difficultyLevel, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (!lvl.TryGetProperty("sections", out var secs) || secs.ValueKind != System.Text.Json.JsonValueKind.Array)
-                {
-                    continue;
-                }
-
-                foreach (var sec in secs.EnumerateArray())
-                {
-                    if (sec.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
-                    var sid = sec.TryGetProperty("id", out var sip) ? sip.GetString() : null;
-                    if (string.Equals(sid, sectionId, StringComparison.Ordinal))
-                    {
-                        return sec.TryGetProperty("title", out var tp) ? tp.GetString() ?? sid : sid;
-                    }
-                }
-            }
-        }
-        catch
-        {
-            // Ignore malformed JSON gracefully
-        }
-
-        return null;
-    }
-
-    private static int CountLevelSections(string documentJson, string difficultyLevel)
-    {
-        try
-        {
-            using var doc = System.Text.Json.JsonDocument.Parse(documentJson);
-            if (!doc.RootElement.TryGetProperty("levels", out var levelsEl) || levelsEl.ValueKind != System.Text.Json.JsonValueKind.Array)
-            {
-                return 0;
-            }
-
-            foreach (var lvl in levelsEl.EnumerateArray())
-            {
-                if (lvl.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
-                var lvlName = lvl.TryGetProperty("level", out var lp) ? lp.GetString() : null;
-                if (!string.Equals(lvlName, difficultyLevel, StringComparison.OrdinalIgnoreCase)) continue;
-                if (lvl.TryGetProperty("sections", out var secs) && secs.ValueKind == System.Text.Json.JsonValueKind.Array)
-                {
-                    return secs.GetArrayLength();
-                }
-            }
-        }
-        catch
-        {
-            // Ignore malformed JSON gracefully
-        }
-
-        return 0;
-    }
+    private static int CountLevelSections(string documentJson, string difficultyLevel) =>
+        Override.Api.Lessons.LessonHierarchy.CountLevelSections(documentJson, difficultyLevel);
 }

@@ -812,19 +812,29 @@ export function IndependentTopicsPanel({ onNotify }: { onNotify: NotifyFn }) {
 export function ImportV2Panel({
   onNotify,
   onImported,
+  initialUpdateTopicId,
 }: {
   onNotify: NotifyFn;
   onImported: () => void;
+  initialUpdateTopicId?: string | null;
 }) {
-  const [mode, setMode] = useState<'create' | 'update'>('create');
+  const [mode, setMode] = useState<'create' | 'update'>(initialUpdateTopicId ? 'update' : 'create');
   const [categories, setCategories] = useState<AdminCategoryItem[]>([]);
   const [collections, setCollections] = useState<AdminCollectionItem[]>([]);
   const [topics, setTopics] = useState<AdminTopicItem[]>([]);
 
   const [categoryId, setCategoryId] = useState('');
   const [collectionId, setCollectionId] = useState('');
-  const [targetTopicId, setTargetTopicId] = useState('');
+  const [targetTopicId, setTargetTopicId] = useState(initialUpdateTopicId ?? '');
   const [confirmDuplicate, setConfirmDuplicate] = useState(false);
+
+  useEffect(() => {
+    if (initialUpdateTopicId) {
+      setMode('update');
+      setTargetTopicId(initialUpdateTopicId);
+      setConfirmDuplicate(false);
+    }
+  }, [initialUpdateTopicId]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -923,7 +933,7 @@ export function ImportV2Panel({
   return (
     <section className="bento-card">
       <div className="bento-card-header">
-        <h2>Import Independent Topic (Content Schema V2.0)</h2>
+        <h2>Import Independent Topic (Content Schema V2.0 / V2.1)</h2>
         <span className="badge badge-lavender">Saves as Draft Only</span>
       </div>
 
@@ -933,24 +943,28 @@ export function ImportV2Panel({
           className={`admin-tab ${mode === 'create' ? 'active' : ''}`}
           onClick={() => {
             setMode('create');
+            setConfirmDuplicate(false);
             setValidations(null);
             setBulkResult(null);
             setSingleResult(null);
+            setError(null);
           }}
         >
-          Mode A — Create New Topic
+          Create New Topic
         </button>
         <button
           type="button"
           className={`admin-tab ${mode === 'update' ? 'active' : ''}`}
           onClick={() => {
             setMode('update');
+            setConfirmDuplicate(false);
             setValidations(null);
             setBulkResult(null);
             setSingleResult(null);
+            setError(null);
           }}
         >
-          Mode B — Update Existing Topic
+          Update Existing Topic
         </button>
       </div>
 
@@ -1018,9 +1032,10 @@ export function ImportV2Panel({
               : 'Select a single V2.0 JSON file for the new revision'}
         </h3>
         <p>
-          Validates <code>schemaVersion: "2.0"</code>, all 3 distinct difficulty levels, flexible
-          sections, block types, and assessments. Permanent topic IDs and revision numbers are
-          assigned automatically by the backend.
+          Validates <code>schemaVersion: "2.0"</code> (flat focused topics) or{' '}
+          <code>"2.1"</code> (hierarchical chapters &amp; subtopics, focused, or hybrid topics),
+          all 3 distinct difficulty levels, block types, and assessments. Permanent topic IDs and
+          revision numbers are assigned automatically by the backend.
         </p>
         <input
           ref={fileInputRef}
@@ -1077,14 +1092,23 @@ export function ImportV2Panel({
             <div key={v.fileName} className="validation-panel">
               <div className="bento-card-header" style={{ marginBottom: 0 }}>
                 <span className={`badge ${v.valid ? 'badge-success' : 'badge-danger'}`}>
-                  {v.valid ? 'Valid V2.0' : 'Invalid'}
+                  {v.valid ? `Valid V${v.summary?.schemaVersion || '2.0'}` : 'Invalid'}
                 </span>
                 <strong>{v.fileName}</strong>
               </div>
               {v.summary ? (
                 <div className="topic-meta-row">
                   <span><strong>{v.summary.title}</strong></span>
+                  {v.summary.topicScope ? (
+                    <span className="badge badge-lavender">{v.summary.topicScope}</span>
+                  ) : null}
                   <span>{v.summary.levelCount} levels</span>
+                  {(v.summary.chapterCount ?? 0) > 0 ? (
+                    <span>{v.summary.chapterCount} chapters</span>
+                  ) : null}
+                  {(v.summary.subtopicCount ?? 0) > 0 ? (
+                    <span>{v.summary.subtopicCount} subtopics</span>
+                  ) : null}
                   <span>{v.summary.sectionCount} sections</span>
                   <span>{v.summary.blockCount} blocks</span>
                   <span>{v.summary.questionCount} questions</span>

@@ -240,7 +240,18 @@ export function TopicSearchBar({
           ) : null}
         </div>
 
-        <div className="topic-search-filters" role="group" aria-label="Filter topic search by difficulty">
+        <div
+          className="topic-search-filters"
+          role="group"
+          aria-label="Filter topic search results by difficulty"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}
+        >
+          <span
+            className="stat-subtext"
+            style={{ fontWeight: 600, fontSize: '0.76rem', textTransform: 'uppercase', letterSpacing: '0.03em', marginRight: '0.15rem' }}
+          >
+            Search filter:
+          </span>
           {FILTER_OPTIONS.map((opt) => (
             <button
               key={opt.value}
@@ -318,6 +329,11 @@ export function TopicSearchBar({
                       onClick={() => handleSelectMatch(match)}
                     >
                       <div className="topic-search-result-body">
+                        {match.hierarchyPath ? (
+                          <div className="topic-search-path">
+                            <HighlightedText text={match.hierarchyPath} query={data.query} />
+                          </div>
+                        ) : null}
                         <div className="topic-search-result-top">
                           <span className={`badge ${badgeTone}`}>{match.difficultyLevel}</span>
                           <strong className="topic-search-result-title">

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Override.Api.Data;
+using Override.Api.Lessons;
 using Override.Api.Library;
 
 namespace Override.Api.Search;
@@ -61,7 +62,7 @@ public static partial class SearchService
             .AsNoTracking()
             .FirstOrDefaultAsync(n => n.Id == topicId && n.NodeType == CatalogNodeTypes.Topic, cancellationToken);
 
-        if (topic is null || !topic.IsActiveLibrary || topic.IsArchived)
+        if (topic is null || !topic.IsActiveLibrary || topic.IsArchived || topic.IsContentDeleted)
         {
             if (saveChanges && existing.Count > 0)
             {
@@ -278,21 +279,15 @@ public static partial class SearchService
 
             var objectivesText = objectivesSb.Length > 0 ? objectivesSb.ToString() : null;
 
-            if (!levelEl.TryGetProperty("sections", out var sectionsEl) || sectionsEl.ValueKind != JsonValueKind.Array)
+            var flattenedSections = LessonHierarchy.FlattenLevelSections(levelEl);
+            foreach (var flat in flattenedSections)
             {
-                continue;
-            }
-
-            foreach (var secEl in sectionsEl.EnumerateArray())
-            {
-                if (secEl.ValueKind != JsonValueKind.Object) continue;
-                var secId = secEl.TryGetProperty("id", out var sidProp) ? sidProp.GetString()?.Trim() : null;
-                var secKind = secEl.TryGetProperty("kind", out var skProp) ? skProp.GetString()?.Trim() : null;
-                var secTitle = secEl.TryGetProperty("title", out var stProp) ? stProp.GetString()?.Trim() : null;
-                if (string.IsNullOrEmpty(secId) || string.IsNullOrEmpty(secTitle)) continue;
-
                 var bodySb = new StringBuilder();
-                if (secEl.TryGetProperty("blocks", out var blocksEl) && blocksEl.ValueKind == JsonValueKind.Array)
+                if (!string.IsNullOrEmpty(flat.HierarchyPath))
+                {
+                    bodySb.Append(flat.HierarchyPath).Append(' ');
+                }
+                if (flat.Element.TryGetProperty("blocks", out var blocksEl) && blocksEl.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var blk in blocksEl.EnumerateArray())
                     {
@@ -310,9 +305,12 @@ public static partial class SearchService
                     LessonRevision = lesson.Revision,
                     EntryType = SearchEntryTypes.Section,
                     DifficultyLevel = levelName,
-                    SectionId = secId,
-                    SectionKind = secKind,
-                    SectionTitle = secTitle,
+                    SectionId = flat.SectionId,
+                    SectionKind = flat.Kind,
+                    SectionTitle = flat.Title,
+                    HierarchyPath = flat.HierarchyPath is not null && flat.HierarchyPath.Length > 1000
+                        ? flat.HierarchyPath[..1000]
+                        : flat.HierarchyPath,
                     TopicTitle = topic.Name,
                     TopicDescription = docDescription,
                     CategoryId = categoryId,
@@ -812,6 +810,7 @@ public static partial class SearchService
                 candidates = await query
                     .Where(e =>
                         (e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, p))
+                        || (e.HierarchyPath != null && EF.Functions.ILike(e.HierarchyPath, p))
                         || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, p))
                         || EF.Functions.ILike(e.BodyText, p))
                     .ToListAsync(cancellationToken);
@@ -823,14 +822,17 @@ public static partial class SearchService
                 var broad = await query
                     .Where(e =>
                         (e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, phrasePattern))
+                        || (e.HierarchyPath != null && EF.Functions.ILike(e.HierarchyPath, phrasePattern))
                         || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, phrasePattern))
                         || EF.Functions.ILike(e.BodyText, phrasePattern)
                         || (
                             ((e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, first))
+                             || (e.HierarchyPath != null && EF.Functions.ILike(e.HierarchyPath, first))
                              || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, first))
                              || EF.Functions.ILike(e.BodyText, first))
                             &&
                             ((e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, second))
+                             || (e.HierarchyPath != null && EF.Functions.ILike(e.HierarchyPath, second))
                              || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, second))
                              || EF.Functions.ILike(e.BodyText, second))
                         ))
@@ -874,7 +876,8 @@ public static partial class SearchService
                     Snippet: snippets.FirstOrDefault() ?? x.Entry.SectionTitle ?? string.Empty,
                     Snippets: snippets,
                     MatchCount: matchCount,
-                    Score: x.Score);
+                    Score: x.Score,
+                    HierarchyPath: x.Entry.HierarchyPath);
             })
             .ToList();
 
@@ -899,6 +902,7 @@ public static partial class SearchService
     private static bool MatchesSectionAllOrPhrase(LessonSearchEntry entry, string phrase, string[] tokens)
     {
         var sb = new StringBuilder();
+        if (entry.HierarchyPath is not null) sb.Append(entry.HierarchyPath).Append(' ');
         if (entry.SectionTitle is not null) sb.Append(entry.SectionTitle).Append(' ');
         if (entry.ObjectivesText is not null) sb.Append(entry.ObjectivesText).Append(' ');
         sb.Append(entry.BodyText);
@@ -1048,6 +1052,20 @@ public static partial class SearchService
             {
                 score += 650;
                 source = "section-title";
+            }
+        }
+
+        if (entry.HierarchyPath is not null)
+        {
+            if (entry.HierarchyPath.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+            {
+                score += 500;
+                if (source == "content") source = "hierarchy-title";
+            }
+            else if (tokens.All(t => entry.HierarchyPath.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            {
+                score += 440;
+                if (source == "content") source = "hierarchy-title";
             }
         }
 
@@ -1218,7 +1236,8 @@ public sealed record TopicSectionSearchMatchDto(
     string Snippet,
     IReadOnlyList<string> Snippets,
     int MatchCount,
-    int Score);
+    int Score,
+    string? HierarchyPath = null);
 
 public sealed record TopicSearchResponse(
     string TopicId,

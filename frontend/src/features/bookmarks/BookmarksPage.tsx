@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Bookmark, ExternalLink, Search, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Bookmark, ExternalLink, FolderGit2, Search, Trash2, X } from 'lucide-react';
 import { fetchBookmarksFiltered, fetchLibraryOverview, removeBookmarkById } from '../../lib/api';
+import { fetchProjectBookmarks, removeProjectBookmark } from '../projects/projectApi';
+import type { ProjectBookmarkItem } from '../projects/projectTypes';
 import type { BookmarkItem, LibraryCategorySummary } from '../../types';
 import { ProgressBar } from '../../components/DashboardWidgets';
 import { EmptyState, ErrorState, LoadingState, Toast } from '../../components/SharedUI';
@@ -26,6 +28,7 @@ function formatProgressStatus(status?: string | null): string {
 
 export function BookmarksPage() {
   const [items, setItems] = useState<BookmarkItem[]>([]);
+  const [projectBookmarks, setProjectBookmarks] = useState<ProjectBookmarkItem[]>([]);
   const [categories, setCategories] = useState<LibraryCategorySummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +72,9 @@ export function BookmarksPage() {
     const controller = new AbortController();
     fetchLibraryOverview(controller.signal)
       .then((ov) => setCategories(ov.categories))
+      .catch(() => {});
+    fetchProjectBookmarks(controller.signal)
+      .then(setProjectBookmarks)
       .catch(() => {});
     return () => controller.abort();
   }, []);
@@ -252,9 +258,16 @@ export function BookmarksPage() {
                     {bm.moduleName ? ` · ${bm.moduleName}` : ''}
                   </p>
                   {bm.sectionTitle ? (
-                    <p style={{ fontSize: '0.85rem', marginTop: '0.25rem', fontWeight: 600 }}>
-                      Section: {bm.sectionTitle}
-                    </p>
+                    <div style={{ marginTop: '0.25rem' }}>
+                      {bm.hierarchyPath ? (
+                        <p style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-lavender)', margin: '0 0 0.12rem', overflowWrap: 'anywhere' }}>
+                          {bm.hierarchyPath}
+                        </p>
+                      ) : null}
+                      <p style={{ fontSize: '0.85rem', fontWeight: 600, margin: 0 }}>
+                        Section: {bm.sectionTitle}
+                      </p>
+                    </div>
                   ) : null}
                 </div>
 
@@ -317,6 +330,65 @@ export function BookmarksPage() {
           })}
         </div>
       )}
+
+      {projectBookmarks.length > 0 ? (
+        <section className="bento-card" style={{ marginTop: '1rem' }}>
+          <div className="bento-card-header">
+            <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', margin: 0, fontSize: '1.1rem' }}>
+              <FolderGit2 size={18} style={{ color: 'var(--color-lavender)' }} />
+              AI Project Bookmarks ({projectBookmarks.length})
+            </h2>
+            <span className="badge badge-lavender">AI Project Lab</span>
+          </div>
+          <div className="bookmarks-grid" style={{ marginTop: '0.75rem' }}>
+            {projectBookmarks.map((pb) => {
+              const unavail = pb.availability !== 'Available';
+              return (
+                <article key={pb.id} className={`bookmark-card ${unavail ? 'bookmark-card-warning' : ''}`}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+                    <span className="badge badge-neutral">{pb.categoryName}</span>
+                    <span className={`badge ${unavail ? 'badge-danger' : 'badge-success'}`}>
+                      {pb.availability}
+                    </span>
+                  </div>
+                  <h3 style={{ margin: '0.45rem 0 0.25rem', fontSize: '1rem' }}>{pb.title}</h3>
+                  <div className="stat-subtext" style={{ textTransform: 'capitalize' }}>
+                    {pb.difficulty} · ~{pb.estimatedHours}h
+                  </div>
+                  <div className="bookmark-card-footer" style={{ marginTop: '0.75rem' }}>
+                    <span style={{ fontSize: '0.74rem', color: 'var(--color-text-muted)' }}>
+                      Saved {new Date(pb.createdAtUtc).toLocaleDateString()}
+                    </span>
+                    <div style={{ display: 'flex', gap: '0.45rem' }}>
+                      {!unavail ? (
+                        <Link to={`/projects/${encodeURIComponent(pb.projectId)}`} className="btn btn-primary btn-sm">
+                          <ExternalLink size={13} /> Open Project
+                        </Link>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={busyId === pb.id}
+                        onClick={() => {
+                          setBusyId(pb.id);
+                          void removeProjectBookmark(pb.projectId)
+                            .then(() => {
+                              setProjectBookmarks((prev) => prev.filter((x) => x.id !== pb.id));
+                              setToastMsg('Project bookmark removed.');
+                            })
+                            .finally(() => setBusyId(null));
+                        }}
+                      >
+                        <Trash2 size={13} /> Remove
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       {toastMsg ? <Toast message={toastMsg} onDismiss={() => setToastMsg(null)} /> : null}
     </div>

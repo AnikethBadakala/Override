@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://override-17g.pages.dev/schemas/content-schema-v2/lesson-v2.1.schema.json",
+  "title": "OVERRIDE Hierarchical Topic Package (Content Schema V2.1)",
+  "description": "Backward-compatible extension of Content Schema V2.0 supporting topic scope classification (focused, comprehensive, hybrid), chapters, recursive nested subtopics, and subtopic-level learning sections.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": "2.1"
+    },
+    "topicScope": {
+      "enum": ["focused", "comprehensive", "hybrid"],
+      "description": "Optional topic scope classification. Never auto-classified for existing topics."
+    },
+    "title": { "type": "string", "minLength": 1 },
+    "description": { "type": "string", "minLength": 1 },
+    "category": { "type": "string", "minLength": 1 },
+    "collection": { "type": "string", "minLength": 1 },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 0
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "locator": { "type": "string", "minLength": 1 }
+        },
+        "required": ["name", "locator"],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "levels": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/level" }
+    }
+  },
+  "required": ["schemaVersion", "title", "description", "tags", "sources", "levels"],
+  "additionalProperties": false,
+  "$defs": {
+    "level": {
+      "type": "object",
+      "properties": {
+        "level": { "enum": ["beginner", "intermediate", "advanced"] },
+        "objectives": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1
+        },
+        "estimatedMinutes": { "type": "integer", "minimum": 1 },
+        "sections": {
+          "type": "array",
+          "description": "Optional direct learning sections (used by focused topics and hybrid intro sections).",
+          "items": { "$ref": "#/$defs/section" }
+        },
+        "chapters": {
+          "type": "array",
+          "description": "Optional hierarchical chapters containing direct sections and/or nested subtopics (max 50 per level, max nesting depth 4).",
+          "maxItems": 50,
+          "items": { "$ref": "#/$defs/hierarchyNode" }
+        },
+        "assessment": { "$ref": "#/$defs/assessment" }
+      },
+      "required": ["level", "objectives", "estimatedMinutes", "assessment"],
+      "additionalProperties": false
+    },
+    "hierarchyNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$",
+          "description": "Stable chapter or subtopic identifier unique within the topic package."
+        },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "sections": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/section" }
+        },
+        "subtopics": {
+          "type": "array",
+          "maxItems": 50,
+          "items": { "$ref": "#/$defs/hierarchyNode" }
+        }
+      },
+      "required": ["id", "title"],
+      "additionalProperties": false
+    },
+    "section": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stable learning section identifier unique within the topic package."
+        },
+        "kind": {
+          "enum": [
+            "what", "why", "how", "examples", "deep-dive",
+            "common-mistakes", "practice", "interview", "summary",
+            "description", "purpose", "prerequisites", "internal-working",
+            "usage", "problem", "comparison", "benefits", "drawbacks",
+            "limitations", "alternatives", "implementation", "diagrams",
+            "scenarios", "performance", "security", "troubleshooting",
+            "quiz", "flashcards", "exercises"
+          ]
+        },
+        "title": { "type": "string", "minLength": 1 },
+        "blocks": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "object" }
+        }
+      },
+      "required": ["id", "kind", "title", "blocks"],
+      "additionalProperties": false
+    },
+    "assessment": {
+      "type": "object",
+      "properties": {
+        "passPercent": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "questions": {
+          "type": "array",
+          "minItems": 3,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "question": { "type": "string", "minLength": 1 },
+              "options": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 2 },
+              "correctIndex": { "type": "integer", "minimum": 0 },
+              "explanation": { "type": "string", "minLength": 1 }
+            },
+            "required": ["id", "question", "options", "correctIndex", "explanation"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["passPercent", "questions"],
+      "additionalProperties": false
+    }
+  }
+}

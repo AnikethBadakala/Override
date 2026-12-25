@@ -41,9 +41,16 @@ import type {
 import { ProgressBar } from '../../components/DashboardWidgets';
 import { EmptyState, ErrorState, LoadingState, Toast } from '../../components/SharedUI';
 import { AssessmentPanel } from '../../components/workspace/AssessmentPanel';
+import { HierarchyNavTree } from '../../components/workspace/HierarchyNavTree';
 import { TopicSearchBar } from '../../components/workspace/TopicSearchBar';
 import { HighlightedText } from '../../components/search/HighlightedText';
 import { ContentBlockRenderer } from '../../components/ContentBlockRenderer';
+import {
+  collectAllNodeIds,
+  flattenLevelSections,
+  getAncestorIdsForSection,
+  hasHierarchy,
+} from '../../lib/lessonHierarchy';
 import '../../components/workspace/workspace.css';
 
 const ASSESSMENT_STEP_ID = '__assessment__';
@@ -72,6 +79,7 @@ export function LearningWorkspacePage() {
   const [activeStepId, setActiveStepId] = useState<string>(ASSESSMENT_STEP_ID);
   const [navOpen, setNavOpen] = useState(true);
   const [showNotes, setShowNotes] = useState(false);
+  const [expandedNodeIds, setExpandedNodeIds] = useState<Set<string>>(new Set());
 
   // Persisted state from backend (topic, difficulty, and section bookmarks)
   const [topicBookmarks, setTopicBookmarks] = useState<BookmarkItem[]>([]);
@@ -161,6 +169,76 @@ export function LearningWorkspacePage() {
     return lesson.levels.find((l) => l.level === selectedLevel) ?? lesson.levels[0];
   }, [lesson, selectedLevel]);
 
+  const flattenedSections = useMemo(
+    () => flattenLevelSections(currentLevelData),
+    [currentLevelData],
+  );
+
+  const isHierarchicalLevel = useMemo(
+    () => hasHierarchy(currentLevelData),
+    [currentLevelData],
+  );
+
+  const allHierarchyNodeIds = useMemo(
+    () => collectAllNodeIds(currentLevelData?.chapters),
+    [currentLevelData?.chapters],
+  );
+
+  const navStorageKey = lessonResponse
+    ? `override:nav:${lessonResponse.topicId}:${selectedLevel}`
+    : null;
+
+  // Restore expanded/collapsed hierarchy state per topic + difficulty level
+  useEffect(() => {
+    if (!isHierarchicalLevel || !navStorageKey) {
+      setExpandedNodeIds(new Set());
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(navStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setExpandedNodeIds(new Set(parsed.filter((x): x is string => typeof x === 'string')));
+          return;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    // Default: expand first chapter so learners see immediate structure without overcrowding
+    const firstChapterId = currentLevelData?.chapters?.[0]?.id;
+    setExpandedNodeIds(firstChapterId ? new Set([firstChapterId]) : new Set());
+  }, [isHierarchicalLevel, navStorageKey, currentLevelData?.chapters]);
+
+  // Persist expanded/collapsed state
+  useEffect(() => {
+    if (!isHierarchicalLevel || !navStorageKey) return;
+    try {
+      localStorage.setItem(navStorageKey, JSON.stringify([...expandedNodeIds]));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [isHierarchicalLevel, navStorageKey, expandedNodeIds]);
+
+  // Automatically expand ancestors of the currently active section
+  useEffect(() => {
+    if (!isHierarchicalLevel || !currentLevelData || !activeStepId || activeStepId === ASSESSMENT_STEP_ID) return;
+    const ancestors = getAncestorIdsForSection(currentLevelData, activeStepId);
+    if (ancestors.length === 0) return;
+    setExpandedNodeIds((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of ancestors) {
+        if (!next.has(id)) {
+          next.add(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [isHierarchicalLevel, currentLevelData, activeStepId]);
+
   // Load persisted progress for the selected topic + difficulty + revision
   useEffect(() => {
     if (!lessonResponse || !lesson || !currentLevelData) return;
@@ -182,8 +260,9 @@ export function LearningWorkspacePage() {
 
         if (restoredPositionRef.current !== restoreKey) {
           restoredPositionRef.current = restoreKey;
+          const levelSections = flattenLevelSections(currentLevelData);
           const validIds = new Set([
-            ...currentLevelData.sections.map((s) => s.id),
+            ...levelSections.map((s) => s.section.id),
             ...(currentLevelData.assessment ? [ASSESSMENT_STEP_ID] : []),
           ]);
           const requestedSection = searchParams.get('section');
@@ -192,13 +271,14 @@ export function LearningWorkspacePage() {
           } else if (prog.lastVisitedSectionId && validIds.has(prog.lastVisitedSectionId)) {
             setActiveStepId(prog.lastVisitedSectionId);
           } else {
-            setActiveStepId(currentLevelData.sections[0]?.id ?? ASSESSMENT_STEP_ID);
+            setActiveStepId(levelSections[0]?.section.id ?? ASSESSMENT_STEP_ID);
           }
         }
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        setActiveStepId(currentLevelData.sections[0]?.id ?? ASSESSMENT_STEP_ID);
+        const levelSections = flattenLevelSections(currentLevelData);
+        setActiveStepId(levelSections[0]?.section.id ?? ASSESSMENT_STEP_ID);
       });
 
     return () => controller.abort();
@@ -223,19 +303,28 @@ export function LearningWorkspacePage() {
   const orderedStepIds = useMemo(() => {
     if (!currentLevelData) return [];
     return [
-      ...currentLevelData.sections.map((s) => s.id),
+      ...flattenedSections.map((s) => s.section.id),
       ...(currentLevelData.assessment ? [ASSESSMENT_STEP_ID] : []),
     ];
-  }, [currentLevelData]);
+  }, [currentLevelData, flattenedSections]);
 
   const activeStepIndex = orderedStepIds.indexOf(activeStepId);
-  const activeSection = currentLevelData?.sections.find((s) => s.id === activeStepId);
+  const activeSectionEntry = useMemo(
+    () => flattenedSections.find((s) => s.section.id === activeStepId) ?? null,
+    [flattenedSections, activeStepId],
+  );
+  const activeSection = activeSectionEntry?.section ?? null;
 
   const completionPct = useMemo(() => {
-    const total = currentLevelData?.sections.length ?? 0;
+    const validIds = new Set(flattenedSections.map((s) => s.section.id));
+    const total = validIds.size;
     if (total === 0) return 0;
-    return Math.round((completedIds.size / total) * 100);
-  }, [completedIds.size, currentLevelData?.sections.length]);
+    let done = 0;
+    for (const id of validIds) {
+      if (completedIds.has(id)) done += 1;
+    }
+    return Math.round((done / total) * 100);
+  }, [completedIds, flattenedSections]);
 
   const toggleSectionDone = async (sectionId: string) => {
     if (!lessonResponse) return;
@@ -474,6 +563,7 @@ export function LearningWorkspacePage() {
           difficultyLevel: selectedLevel,
           sectionId,
           sectionTitle,
+          hierarchyPath: activeSectionEntry?.hierarchyPath ?? null,
           lessonRevision: lessonResponse.revision,
         });
         setTopicBookmarks((prev) => [...prev.filter((b) => b.id !== created.id), created]);
@@ -645,15 +735,6 @@ export function LearningWorkspacePage() {
             <p className="page-subtitle" style={{ marginTop: '0.25rem' }}>
               {lesson.description}
             </p>
-          ) : null}
-          {lesson.sources.length > 0 ? (
-            <div className="source-list">
-              {lesson.sources.map((src) => (
-                <span key={`${src.name}-${src.locator}`}>
-                  Source: {src.name} ({src.locator})
-                </span>
-              ))}
-            </div>
           ) : null}
         </div>
 
@@ -864,42 +945,66 @@ export function LearningWorkspacePage() {
               <span>{completionPct}%</span>
             </div>
             <ProgressBar value={completionPct} tone="lavender" size="sm" label="Section progress" />
-            <nav className="section-nav" aria-label="Lesson sections">
-              {currentLevelData.sections.map((section, idx) => {
-                const isActive = activeStepId === section.id;
-                const isDone = completedIds.has(section.id);
-                return (
+            {isHierarchicalLevel ? (
+              <HierarchyNavTree
+                directSections={currentLevelData.sections}
+                chapters={currentLevelData.chapters}
+                activeStepId={activeStepId}
+                completedIds={completedIds}
+                expandedIds={expandedNodeIds}
+                onToggleNode={(nodeId) => {
+                  setExpandedNodeIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(nodeId)) next.delete(nodeId);
+                    else next.add(nodeId);
+                    return next;
+                  });
+                }}
+                onSelectSection={selectStepWithUrl}
+                onExpandAll={() => setExpandedNodeIds(new Set(allHierarchyNodeIds))}
+                onCollapseAll={() => setExpandedNodeIds(new Set())}
+                showAssessment={Boolean(currentLevelData.assessment)}
+                assessmentStepId={ASSESSMENT_STEP_ID}
+                assessmentPassed={passedLevels.has(selectedLevel)}
+              />
+            ) : (
+              <nav className="section-nav" aria-label="Lesson sections">
+                {flattenedSections.map(({ section }, idx) => {
+                  const isActive = activeStepId === section.id;
+                  const isDone = completedIds.has(section.id);
+                  return (
+                    <button
+                      key={section.id}
+                      type="button"
+                      className={`section-nav-item ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}`}
+                      onClick={() => selectStepWithUrl(section.id)}
+                      aria-current={isActive ? 'step' : undefined}
+                    >
+                      <span className="section-nav-index">
+                        {isDone ? <CheckCircle2 size={14} /> : idx + 1}
+                      </span>
+                      <span className="section-nav-label">{section.title}</span>
+                    </button>
+                  );
+                })}
+
+                {currentLevelData.assessment ? (
                   <button
-                    key={section.id}
                     type="button"
-                    className={`section-nav-item ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}`}
-                    onClick={() => selectStepWithUrl(section.id)}
-                    aria-current={isActive ? 'step' : undefined}
+                    className={`section-nav-item assessment-step ${
+                      activeStepId === ASSESSMENT_STEP_ID ? 'active' : ''
+                    } ${passedLevels.has(selectedLevel) ? 'done' : ''}`}
+                    onClick={() => selectStepWithUrl(ASSESSMENT_STEP_ID)}
+                    aria-current={activeStepId === ASSESSMENT_STEP_ID ? 'step' : undefined}
                   >
                     <span className="section-nav-index">
-                      {isDone ? <CheckCircle2 size={14} /> : idx + 1}
+                      {passedLevels.has(selectedLevel) ? <CheckCircle2 size={14} /> : <ClipboardCheck size={14} />}
                     </span>
-                    <span className="section-nav-label">{section.title}</span>
+                    <span className="section-nav-label">Assessment</span>
                   </button>
-                );
-              })}
-
-              {currentLevelData.assessment ? (
-                <button
-                  type="button"
-                  className={`section-nav-item assessment-step ${
-                    activeStepId === ASSESSMENT_STEP_ID ? 'active' : ''
-                  } ${passedLevels.has(selectedLevel) ? 'done' : ''}`}
-                  onClick={() => selectStepWithUrl(ASSESSMENT_STEP_ID)}
-                  aria-current={activeStepId === ASSESSMENT_STEP_ID ? 'step' : undefined}
-                >
-                  <span className="section-nav-index">
-                    {passedLevels.has(selectedLevel) ? <CheckCircle2 size={14} /> : <ClipboardCheck size={14} />}
-                  </span>
-                  <span className="section-nav-label">Assessment</span>
-                </button>
-              ) : null}
-            </nav>
+                ) : null}
+              </nav>
+            )}
           </aside>
         ) : null}
 
@@ -921,8 +1026,13 @@ export function LearningWorkspacePage() {
                 <>
                   <div className="reading-section-header">
                     <div>
+                      {activeSectionEntry?.hierarchyPath ? (
+                        <div className="hierarchy-reading-path" aria-label="Section hierarchy path">
+                          {activeSectionEntry.hierarchyPath}
+                        </div>
+                      ) : null}
                       <span className="badge badge-neutral">
-                        Section {activeStepIndex + 1} of {currentLevelData.sections.length}
+                        Section {activeStepIndex + 1} of {flattenedSections.length}
                       </span>
                       {highlightQuery ? (
                         <button
@@ -1001,6 +1111,48 @@ export function LearningWorkspacePage() {
                   Next <ArrowRight size={15} />
                 </button>
               </footer>
+
+              {lesson.sources.length > 0 ? (
+                <details
+                  className="card-surface"
+                  style={{ marginTop: '1.25rem', padding: '0.85rem 1rem', borderRadius: 'var(--radius-md)' }}
+                >
+                  <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.92rem' }}>
+                    References &amp; Sources ({lesson.sources.length})
+                  </summary>
+                  <ul
+                    style={{
+                      margin: '0.75rem 0 0',
+                      paddingLeft: '1.2rem',
+                      display: 'grid',
+                      gap: '0.45rem',
+                      fontSize: '0.88rem',
+                    }}
+                  >
+                    {lesson.sources.map((src) => {
+                      const trimmedLocator = src.locator.trim();
+                      const isSafeUrl = /^https?:\/\//i.test(trimmedLocator);
+                      return (
+                        <li key={`${src.name}-${trimmedLocator}`} style={{ overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                          <strong>{src.name}</strong>{' '}
+                          {isSafeUrl ? (
+                            <a
+                              href={trimmedLocator}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{ color: 'var(--color-lavender)', textDecoration: 'underline' }}
+                            >
+                              {trimmedLocator}
+                            </a>
+                          ) : (
+                            <span className="stat-subtext">({trimmedLocator})</span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </details>
+              ) : null}
             </div>
           </article>
         </div>

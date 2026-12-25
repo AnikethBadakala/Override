@@ -16,6 +16,7 @@ using Override.Api.Data;
 using Override.Api.Learning;
 using Override.Api.Lessons;
 using Override.Api.Library;
+using Override.Api.Projects;
 using Override.Api.Search;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -74,7 +75,7 @@ builder.Services.AddProblemDetails();
 
 builder.Services.Configure<FormOptions>(options =>
 {
-    options.MultipartBodyLengthLimit = 30 * 1024 * 1024; // 30 MB cap for CSV / bulk lesson JSON uploads
+    options.MultipartBodyLengthLimit = 50 * 1024 * 1024; // 50 MB cap for Project JSON + source ZIP uploads
 });
 
 builder.Services.AddRateLimiter(options =>
@@ -1184,8 +1185,15 @@ app.MapGet("/api/lessons/topic/{topicId}", async (
     var topicMeta = await dbContext.CatalogNodes
         .AsNoTracking()
         .Where(n => n.Id == topicId)
-        .Select(n => new { n.LearningTrack, n.ModuleName, n.Sequence })
+        .Select(n => new { n.LearningTrack, n.ModuleName, n.Sequence, n.IsArchived, n.IsContentDeleted })
         .FirstOrDefaultAsync(cancellationToken);
+
+    if (topicMeta is null || topicMeta.IsContentDeleted || topicMeta.IsArchived)
+    {
+        return Results.Problem(
+            statusCode: StatusCodes.Status404NotFound,
+            title: "This topic content is currently unavailable.");
+    }
 
     // SECURITY: Strip mandatory assessment correctIndex & explanation before returning to learners.
     var sanitizedDocument = LessonService.StripMandatoryAssessmentAnswers(lesson.DocumentJson);
@@ -1702,6 +1710,7 @@ app.MapPost("/api/admin/lessons/{id:guid}/publish", async (
 app.MapLearningEndpoints();
 app.MapKnowledgeLibraryEndpoints();
 app.MapContentLifecycleEndpoints();
+app.MapProjectEndpoints();
 app.MapSearchEndpoints();
 app.MapAnalyticsEndpoints();
 

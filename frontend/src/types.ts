@@ -114,6 +114,8 @@ export interface CatalogTrack {
   modules: CatalogModule[];
 }
 
+export type TopicScope = 'focused' | 'comprehensive' | 'hybrid';
+
 export type SectionKind =
   | 'what'
   | 'why'
@@ -123,7 +125,27 @@ export type SectionKind =
   | 'common-mistakes'
   | 'practice'
   | 'interview'
-  | 'summary';
+  | 'summary'
+  | 'description'
+  | 'purpose'
+  | 'prerequisites'
+  | 'internal-working'
+  | 'usage'
+  | 'problem'
+  | 'comparison'
+  | 'benefits'
+  | 'drawbacks'
+  | 'limitations'
+  | 'alternatives'
+  | 'implementation'
+  | 'diagrams'
+  | 'scenarios'
+  | 'performance'
+  | 'security'
+  | 'troubleshooting'
+  | 'quiz'
+  | 'flashcards'
+  | 'exercises';
 
 export interface LessonSource {
   name: string;
@@ -472,16 +494,26 @@ export interface LessonSection {
   blocks: LessonBlock[];
 }
 
+export interface LessonHierarchyNode {
+  id: string;
+  title: string;
+  description?: string | null;
+  sections?: LessonSection[];
+  subtopics?: LessonHierarchyNode[];
+}
+
 export interface LessonLevel {
   level: DifficultyLevel;
   objectives: string[];
   estimatedMinutes: number;
-  sections: LessonSection[];
+  sections?: LessonSection[];
+  chapters?: LessonHierarchyNode[];
   assessment: LessonAssessment;
 }
 
 export interface LessonDocument {
-  schemaVersion: '1.0' | '2.0';
+  schemaVersion: '1.0' | '2.0' | '2.1';
+  topicScope?: TopicScope | null;
   topicId?: string;
   title: string;
   description?: string;
@@ -493,6 +525,22 @@ export interface LessonDocument {
   coveredSubtopicIds?: string[];
   sources: LessonSource[];
   levels: LessonLevel[];
+}
+
+export interface HierarchyNodeProgress {
+  nodeId: string;
+  title: string;
+  nodeType: 'chapter' | 'subtopic';
+  totalSections: number;
+  completedSections: number;
+  progressPercent: number;
+}
+
+export interface HierarchyProgress {
+  totalSections: number;
+  completedSections: number;
+  progressPercent: number;
+  nodes: HierarchyNodeProgress[];
 }
 
 // =========================================================
@@ -544,6 +592,7 @@ export interface LibraryTopicCard {
   isBookmarked: boolean;
   createdAtUtc: string;
   updatedAtUtc: string;
+  topicScope?: TopicScope | null;
 }
 
 export interface AdminCategoryItem {
@@ -573,6 +622,27 @@ export interface AdminCollectionItem {
   updatedAtUtc: string;
 }
 
+export interface AdminLibraryStats {
+  publishedTopics: number;
+  draftTopics: number;
+  archivedTopics: number;
+  deletedTopics: number;
+  availableCategories: number;
+  availableCollections: number;
+}
+
+export interface DeleteContentImpact {
+  topicId: string;
+  title: string;
+  isAlreadyDeleted: boolean;
+  affectedLearners: number;
+  lessonRevisionCount: number;
+  searchEntryCount: number;
+  assetReferenceCount: number;
+  willRemove: string[];
+  willPreserve: string[];
+}
+
 export interface AdminTopicItem {
   id: string;
   title: string;
@@ -586,11 +656,17 @@ export interface AdminTopicItem {
   isArchived: boolean;
   isLegacy: boolean;
   availability: string;
+  contentStatus?: string;
+  isContentDeleted?: boolean;
   activePublishedRevision: number | null;
+  activePublishedLessonId?: string | null;
+  latestDraftRevision?: number | null;
+  latestDraftLessonId?: string | null;
   draftCount: number;
   totalRevisions: number;
   createdAtUtc: string;
   updatedAtUtc: string;
+  topicScope?: TopicScope | null;
 }
 
 export interface DuplicateTopicWarning {
@@ -605,6 +681,8 @@ export interface V2LevelSummary {
   sectionCount: number;
   estimatedMinutes: number;
   questionCount: number;
+  chapterCount?: number;
+  subtopicCount?: number;
 }
 
 export interface V2LessonValidationSummary {
@@ -614,7 +692,10 @@ export interface V2LessonValidationSummary {
   suggestedCollection: string | null;
   tags: string[];
   schemaVersion: string;
+  topicScope?: TopicScope | null;
   levelCount: number;
+  chapterCount?: number;
+  subtopicCount?: number;
   sectionCount: number;
   blockCount: number;
   questionCount: number;
@@ -664,6 +745,7 @@ export interface TopicProgressDetail {
   lastVisitedSectionId: string | null;
   passedLevels: DifficultyLevel[];
   latestBestScorePercent: number;
+  hierarchyProgress?: HierarchyProgress | null;
 }
 
 export interface AssessmentQuestionFeedback {
@@ -720,6 +802,7 @@ export interface BookmarkItem {
   difficultyLevel?: DifficultyLevel | null;
   sectionId?: string | null;
   sectionTitle?: string | null;
+  hierarchyPath?: string | null;
   lessonRevision?: number | null;
   activeRevision?: number | null;
   sectionAvailable?: boolean;
@@ -766,6 +849,7 @@ export interface TopicSectionSearchMatch {
   snippets: string[];
   matchCount: number;
   score: number;
+  hierarchyPath?: string | null;
 }
 
 export interface TopicSearchResponse {

@@ -360,6 +360,281 @@ public static class ContentLifecycleEndpoints
           .WithName("AdminDeleteTopicPermanent");
 
         // =========================================================
+        // Safe Delete Topic Content (Preserves ALL Learner History)
+        // =========================================================
+
+        app.MapGet("/api/admin/topics/{id}/delete-content-impact", async (
+            string id,
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var topic = await dbContext.CatalogNodes
+                .AsNoTracking()
+                .FirstOrDefaultAsync(n => n.Id == id && n.NodeType == CatalogNodeTypes.Topic, cancellationToken);
+            if (topic is null) return Results.NotFound();
+
+            var deps = await ComputeTopicDependenciesAsync(dbContext, topic, cancellationToken);
+            var assetCount = await dbContext.LessonAssets
+                .AsNoTracking()
+                .CountAsync(a => a.LessonId != null && dbContext.Lessons.Any(l => l.Id == a.LessonId && l.TopicId == id), cancellationToken);
+            var searchEntryCount = await dbContext.LessonSearchEntries
+                .AsNoTracking()
+                .CountAsync(e => e.TopicId == id, cancellationToken);
+
+            var willRemove = new List<string>
+            {
+                $"{deps.LessonRevisionCount} content revision(s) (learning sections, code examples, diagrams, assessments, and JSON payloads)",
+                $"{searchEntryCount} search index entry/entries"
+            };
+            if (assetCount > 0)
+            {
+                willRemove.Add($"{assetCount} lesson asset reference(s) (unreferenced links detached safely)");
+            }
+
+            var willPreserve = new List<string>
+            {
+                $"Stable topic identity ('{topic.Name}', ID: {topic.Id})",
+                $"{deps.TopicProgressCount} learner topic progress record(s)",
+                $"{deps.SectionProgressCount} historical section completion record(s)",
+                $"{deps.AssessmentAttemptCount} assessment attempt(s) and recorded scores (lesson title snapshotted)",
+                $"{deps.EngagementRecordCount} time-spent / engagement history record(s)",
+                $"{deps.XpTransactionCount} XP transaction(s) and achievements",
+                $"{deps.ActivityRecordCount} historical learning activity record(s)",
+                $"{deps.BookmarkCount} bookmark(s) (will display an unavailable state)",
+                $"{deps.PersonalNoteCount} personal note(s)",
+                $"{deps.RoadmapLinkCount} roadmap relationship(s)",
+                "Administrative audit history"
+            };
+
+            return Results.Ok(new DeleteContentImpactDto(
+                TopicId: topic.Id,
+                Title: topic.Name,
+                IsAlreadyDeleted: topic.IsContentDeleted,
+                AffectedLearners: deps.AffectedLearners,
+                LessonRevisionCount: deps.LessonRevisionCount,
+                SearchEntryCount: searchEntryCount,
+                AssetReferenceCount: assetCount,
+                WillRemove: willRemove,
+                WillPreserve: willPreserve));
+        }).RequireAuthorization(AuthPolicies.AdminOnly)
+          .WithName("AdminGetTopicDeleteContentImpact");
+
+        app.MapPost("/api/admin/topics/{id}/delete-content", async (
+            string id,
+            DeleteTopicContentRequest request,
+            HttpContext httpContext,
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var adminUserId = httpContext.User.GetUserId();
+            if (adminUserId is null) return Results.Unauthorized();
+
+            var topic = await dbContext.CatalogNodes
+                .FirstOrDefaultAsync(n => n.Id == id && n.NodeType == CatalogNodeTypes.Topic, cancellationToken);
+            if (topic is null) return Results.NotFound();
+
+            if (string.IsNullOrWhiteSpace(request.ConfirmTitle)
+                || !string.Equals(request.ConfirmTitle.Trim(), topic.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "Confirmation title does not match the topic title. Type the exact topic title to confirm content deletion.");
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Reason))
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status400BadRequest,
+                    title: "An administrative reason is required before deleting topic content.");
+            }
+
+            var isRelational = dbContext.Database.IsRelational();
+            await using var transaction = isRelational
+                ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+
+            try
+            {
+                var lessons = await dbContext.Lessons
+                    .Where(l => l.TopicId == topic.Id)
+                    .ToListAsync(cancellationToken);
+
+                var lessonIds = lessons.Select(l => l.Id).ToList();
+                var lessonTitleMap = lessons.ToDictionary(l => l.Id, l => l.Title);
+
+                // Snapshot historical lesson title & detach LessonId on assessment attempts (never cascade-delete attempts!)
+                var attemptsUpdated = 0;
+                if (lessonIds.Count > 0)
+                {
+                    var attempts = await dbContext.AssessmentAttempts
+                        .Where(a => a.LessonId != null && lessonIds.Contains(a.LessonId.Value))
+                        .ToListAsync(cancellationToken);
+
+                    foreach (var attempt in attempts)
+                    {
+                        if (attempt.LessonId.HasValue && string.IsNullOrEmpty(attempt.HistoricalLessonTitle))
+                        {
+                            attempt.HistoricalLessonTitle = lessonTitleMap.GetValueOrDefault(attempt.LessonId.Value, topic.Name);
+                        }
+                        attempt.LessonId = null;
+                        attemptsUpdated++;
+                    }
+
+                    // Detach lesson assets safely
+                    var assets = await dbContext.LessonAssets
+                        .Where(a => a.LessonId != null && lessonIds.Contains(a.LessonId.Value))
+                        .ToListAsync(cancellationToken);
+                    foreach (var asset in assets)
+                    {
+                        asset.LessonId = null;
+                    }
+                }
+
+                // Remove search index entries for this topic
+                await SearchService.RemoveTopicEntriesAsync(dbContext, topic.Id, cancellationToken, saveChanges: false);
+
+                // Remove all authored lessons & revisions
+                var deletedRevisionsCount = lessons.Count;
+                if (lessons.Count > 0)
+                {
+                    dbContext.Lessons.RemoveRange(lessons);
+                }
+
+                // Mark stable topic identity as content-deleted (archived, hidden from learners, preserved for history)
+                var now = DateTimeOffset.UtcNow;
+                topic.IsContentDeleted = true;
+                topic.ContentDeletedAtUtc = now;
+                topic.IsArchived = true;
+                topic.IsActiveLibrary = false;
+                topic.UpdatedAtUtc = now;
+
+                AddAuditLog(
+                    dbContext,
+                    adminUserId.Value,
+                    action: "DeleteTopicContent",
+                    targetType: "Topic",
+                    targetId: topic.Id,
+                    targetTitle: topic.Name,
+                    revision: null,
+                    result: "Succeeded",
+                    reason: request.Reason,
+                    metadata: new
+                    {
+                        deletedRevisions = deletedRevisionsCount,
+                        snapshottedAssessmentAttempts = attemptsUpdated
+                    });
+
+                await dbContext.SaveChangesAsync(cancellationToken);
+                if (transaction is not null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+
+                return Results.Ok(new
+                {
+                    topicId = topic.Id,
+                    title = topic.Name,
+                    isContentDeleted = true,
+                    contentDeletedAtUtc = now,
+                    deletedRevisions = deletedRevisionsCount,
+                    preservedAssessmentAttempts = attemptsUpdated
+                });
+            }
+            catch
+            {
+                if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
+                throw;
+            }
+        }).RequireAuthorization(AuthPolicies.AdminOnly)
+          .WithName("AdminDeleteTopicContent");
+
+        // =========================================================
+        // Restore Previous Lesson Revision (Immutable History)
+        // =========================================================
+
+        app.MapPost("/api/admin/lessons/{id:guid}/restore", async (
+            Guid id,
+            LifecycleReasonRequest? request,
+            HttpContext httpContext,
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var adminUserId = httpContext.User.GetUserId();
+            if (adminUserId is null) return Results.Unauthorized();
+
+            var sourceLesson = await dbContext.Lessons
+                .AsNoTracking()
+                .FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
+            if (sourceLesson is null) return Results.NotFound();
+
+            var isRelational = dbContext.Database.IsRelational();
+            await using var transaction = isRelational
+                ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+
+            try
+            {
+                var maxRev = await dbContext.Lessons
+                    .AsNoTracking()
+                    .Where(l => l.TopicId == sourceLesson.TopicId)
+                    .Select(l => (int?)l.Revision)
+                    .MaxAsync(cancellationToken) ?? 0;
+
+                var now = DateTimeOffset.UtcNow;
+                var restored = new Lesson
+                {
+                    Id = Guid.NewGuid(),
+                    TopicId = sourceLesson.TopicId,
+                    Revision = maxRev + 1,
+                    Title = sourceLesson.Title,
+                    SchemaVersion = sourceLesson.SchemaVersion,
+                    Status = LessonStatuses.Draft,
+                    IsActivePublished = false,
+                    DocumentJson = sourceLesson.DocumentJson,
+                    ContentHash = sourceLesson.ContentHash,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now
+                };
+
+                dbContext.Lessons.Add(restored);
+
+                AddAuditLog(
+                    dbContext,
+                    adminUserId.Value,
+                    action: "RestoreLessonRevision",
+                    targetType: "Lesson",
+                    targetId: restored.Id.ToString(),
+                    targetTitle: restored.Title,
+                    revision: restored.Revision,
+                    result: "Succeeded",
+                    reason: request?.Reason ?? $"Restored from Revision {sourceLesson.Revision}",
+                    metadata: new { topicId = sourceLesson.TopicId, sourceLessonId = sourceLesson.Id, sourceRevision = sourceLesson.Revision, newRevision = restored.Revision });
+
+                await dbContext.SaveChangesAsync(cancellationToken);
+                if (transaction is not null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+
+                return Results.Ok(new
+                {
+                    id = restored.Id,
+                    topicId = restored.TopicId,
+                    revision = restored.Revision,
+                    restoredFromRevision = sourceLesson.Revision,
+                    status = restored.Status,
+                    title = restored.Title
+                });
+            }
+            catch
+            {
+                if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
+                throw;
+            }
+        }).RequireAuthorization(AuthPolicies.AdminOnly)
+          .WithName("AdminRestoreLessonRevision");
+
+        // =========================================================
         // Administrative Audit Log Query
         // =========================================================
 
@@ -593,6 +868,21 @@ public static class ContentLifecycleEndpoints
 }
 
 public sealed record LifecycleReasonRequest(string? Reason = null);
+
+public sealed record DeleteTopicContentRequest(
+    string ConfirmTitle,
+    string Reason);
+
+public sealed record DeleteContentImpactDto(
+    string TopicId,
+    string Title,
+    bool IsAlreadyDeleted,
+    int AffectedLearners,
+    int LessonRevisionCount,
+    int SearchEntryCount,
+    int AssetReferenceCount,
+    IReadOnlyList<string> WillRemove,
+    IReadOnlyList<string> WillPreserve);
 
 public sealed record ContentDependencySummaryDto(
     string TargetType,

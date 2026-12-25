@@ -113,9 +113,159 @@
 
 .workspace-grid {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
   gap: 1.15rem;
   align-items: start;
+}
+
+/* =========================================================
+   Hierarchical Course Navigation (Chapters & Subtopics)
+   ========================================================= */
+
+.hierarchy-nav-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.hierarchy-nav-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0 0.25rem;
+  font-size: 0.76rem;
+}
+
+.hierarchy-control-btn {
+  background: none;
+  border: none;
+  padding: 0.15rem 0.2rem;
+  color: var(--color-text-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hierarchy-control-btn:hover {
+  color: var(--color-lavender);
+  text-decoration: underline;
+}
+
+.hierarchy-control-sep {
+  color: var(--color-text-muted);
+}
+
+.hierarchy-node {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.hierarchy-node-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 0.45rem 0.5rem;
+  border-radius: var(--radius-md);
+  text-align: left;
+  color: var(--color-text);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.hierarchy-node-toggle:hover {
+  background: var(--color-surface-subtle);
+}
+
+.hierarchy-node-toggle.is-chapter {
+  font-weight: 700;
+  margin-top: 0.2rem;
+}
+
+.hierarchy-node-toggle.is-subtopic {
+  font-size: 0.81rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.hierarchy-chevron,
+.hierarchy-folder-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}
+
+.hierarchy-done-icon {
+  color: var(--color-success, #16a34a);
+}
+
+.hierarchy-node-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hierarchy-node-count {
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.08rem 0.38rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+}
+
+.hierarchy-node-count.done {
+  background: color-mix(in srgb, #16a34a 15%, transparent);
+  color: #16a34a;
+}
+
+.hierarchy-node-children {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  margin-left: 0.72rem;
+  padding-left: 0.55rem;
+  border-left: 1px solid var(--color-border);
+}
+
+.hierarchy-section-item {
+  padding-top: 0.38rem;
+  padding-bottom: 0.38rem;
+  font-size: 0.81rem;
+}
+
+.hierarchy-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-border-strong, var(--color-text-muted));
+  display: inline-block;
+}
+
+.hierarchy-reading-path {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-lavender);
+  margin-bottom: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.topic-search-path {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--color-lavender);
+  margin-bottom: 0.18rem;
+  overflow-wrap: anywhere;
 }
 
 .workspace-grid.nav-collapsed {

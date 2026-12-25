@@ -1,0 +1,83 @@
+{
+  "schemaVersion": "2.1",
+  "topicScope": "focused",
+  "title": "Optimistic Concurrency Control",
+  "description": "Structural sample for a focused topic using direct learning sections.",
+  "category": "Databases",
+  "collection": "Concurrency",
+  "tags": ["concurrency", "databases", "sample"],
+  "sources": [
+    { "name": "OVERRIDE Schema Sample", "locator": "docs/content-schema-v2/hierarchy-contract.md" }
+  ],
+  "levels": [
+    {
+      "level": "beginner",
+      "objectives": ["Understand optimistic vs pessimistic concurrency."],
+      "estimatedMinutes": 15,
+      "sections": [
+        {
+          "id": "occ-beg-what",
+          "kind": "what",
+          "title": "What is Optimistic Concurrency?",
+          "blocks": [
+            { "id": "occ-b1", "type": "markdown", "text": "Optimistic concurrency assumes conflicts are rare and checks a version token at write time." }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 70,
+        "questions": [
+          { "id": "occ-q1", "question": "When does optimistic concurrency detect conflicts?", "options": ["At read time", "At write/commit time"], "correctIndex": 1, "explanation": "It verifies the row version during the update." },
+          { "id": "occ-q2", "question": "Does it hold long read locks?", "options": ["No", "Yes"], "correctIndex": 0, "explanation": "It avoids holding locks across user think time." },
+          { "id": "occ-q3", "question": "What token is commonly used?", "options": ["RowVersion/ETag", "IP address"], "correctIndex": 0, "explanation": "RowVersion or ETag tracks changes." }
+        ]
+      }
+    },
+    {
+      "level": "intermediate",
+      "objectives": ["Handle conflict exceptions cleanly."],
+      "estimatedMinutes": 20,
+      "sections": [
+        {
+          "id": "occ-int-how",
+          "kind": "how",
+          "title": "Conflict Detection and Retry",
+          "blocks": [
+            { "id": "occ-i1", "type": "markdown", "text": "Update statements include the original concurrency token in the WHERE clause." }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 70,
+        "questions": [
+          { "id": "occ-iq1", "question": "What signals a conflict on UPDATE?", "options": ["0 rows affected", "HTTP 200"], "correctIndex": 0, "explanation": "Zero affected rows means the token changed." },
+          { "id": "occ-iq2", "question": "Should retries be bounded?", "options": ["Yes", "No"], "correctIndex": 0, "explanation": "Prevent infinite retry loops." },
+          { "id": "occ-iq3", "question": "Is merge sometimes needed?", "options": ["Yes", "Never"], "correctIndex": 0, "explanation": "User or domain rules decide merge vs overwrite." }
+        ]
+      }
+    },
+    {
+      "level": "advanced",
+      "objectives": ["Evaluate contention trade-offs at scale."],
+      "estimatedMinutes": 25,
+      "sections": [
+        {
+          "id": "occ-adv-tradeoffs",
+          "kind": "deep-dive",
+          "title": "High-Contention Trade-offs",
+          "blocks": [
+            { "id": "occ-a1", "type": "markdown", "text": "Under extreme contention, repeated retries can degrade throughput compared to pessimistic locking." }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 70,
+        "questions": [
+          { "id": "occ-aq1", "question": "When can OCC underperform?", "options": ["High write contention", "Read-heavy workloads"], "correctIndex": 0, "explanation": "Frequent aborts waste work." },
+          { "id": "occ-aq2", "question": "Is OCC suitable for web forms?", "options": ["Yes", "No"], "correctIndex": 0, "explanation": "Think time makes locks impractical." },
+          { "id": "occ-aq3", "question": "Which HTTP header maps to OCC?", "options": ["If-Match / ETag", "User-Agent"], "correctIndex": 0, "explanation": "ETag with If-Match enforces conditional updates." }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "schemaVersion": "2.1",
+  "topicScope": "hybrid",
+  "title": "Retrieval-Augmented Generation (Structural Sample)",
+  "description": "Hybrid topic sample combining direct introductory sections with hierarchical technical subtopics.",
+  "category": "Artificial Intelligence",
+  "collection": "LLM Engineering",
+  "tags": ["rag", "ai", "hybrid", "sample"],
+  "sources": [
+    { "name": "OVERRIDE Schema Sample", "locator": "docs/content-schema-v2/hierarchy-contract.md" }
+  ],
+  "levels": [
+    {
+      "level": "beginner",
+      "objectives": ["Understand RAG fundamentals."],
+      "estimatedMinutes": 20,
+      "sections": [
+        {
+          "id": "rag-beg-overview",
+          "kind": "what",
+          "title": "RAG Overview",
+          "blocks": [
+            { "id": "rag-b1", "type": "markdown", "text": "RAG grounds LLM responses with retrieved external context." }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 70,
+        "questions": [
+          { "id": "rag-bq1", "question": "What does RAG stand for?", "options": ["Retrieval-Augmented Generation", "Random Access Graph"], "correctIndex": 0, "explanation": "Retrieval augments prompt generation." },
+          { "id": "rag-bq2", "question": "Main benefit of RAG?", "options": ["Fresh, grounded answers", "No prompts needed"], "correctIndex": 0, "explanation": "Reduces hallucinations with citations." },
+          { "id": "rag-bq3", "question": "Typical store for embeddings?", "options": ["Vector database", "CSS file"], "correctIndex": 0, "explanation": "Vector indexes enable similarity search." }
+        ]
+      }
+    },
+    {
+      "level": "intermediate",
+      "objectives": ["Design chunking and retrieval pipelines."],
+      "estimatedMinutes": 35,
+      "sections": [
+        {
+          "id": "rag-int-intro",
+          "kind": "purpose",
+          "title": "Why Hybrid RAG Pipelines Matter",
+          "blocks": [
+            { "id": "rag-i1", "type": "markdown", "text": "Direct intro section paired with structured subtopic chapters below." }
+          ]
+        }
+      ],
+      "chapters": [
+        {
+          "id": "rag-int-ch-retrieval",
+          "title": "Retrieval Architecture",
+          "subtopics": [
+            {
+              "id": "rag-int-sub-chunking",
+              "title": "Chunking Strategies",
+              "sections": [
+                {
+                  "id": "rag-int-chunk-usage",
+                  "kind": "usage",
+                  "title": "Semantic vs Fixed Chunking",
+                  "blocks": [
+                    { "id": "rag-i2", "type": "markdown", "text": "Balance chunk size and overlap to preserve semantic context." }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 70,
+        "questions": [
+          { "id": "rag-iq1", "question": "Why add chunk overlap?", "options": ["Preserve boundary context", "Shrink index"], "correctIndex": 0, "explanation": "Prevents splitting ideas across chunks." },
+          { "id": "rag-iq2", "question": "What combines keyword and vector search?", "options": ["Hybrid search", "Regex only"], "correctIndex": 0, "explanation": "Combines lexical and semantic signals." },
+          { "id": "rag-iq3", "question": "What improves top-k precision?", "options": ["Reranking", "Larger temperature"], "correctIndex": 0, "explanation": "Cross-encoders reorder candidates." }
+        ]
+      }
+    },
+    {
+      "level": "advanced",
+      "objectives": ["Evaluate retrieval quality in production."],
+      "estimatedMinutes": 40,
+      "sections": [
+        {
+          "id": "rag-adv-eval",
+          "kind": "performance",
+          "title": "Production Evaluation",
+          "blocks": [
+            { "id": "rag-a1", "type": "markdown", "text": "Measure faithfulness, context recall, and latency continuously." }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 70,
+        "questions": [
+          { "id": "rag-aq1", "question": "Metric for groundedness?", "options": ["Faithfulness", "Font size"], "correctIndex": 0, "explanation": "Checks claims against retrieved passages." },
+          { "id": "rag-aq2", "question": "What guards against prompt injection in retrieved docs?", "options": ["Sanitization & isolation", "Removing auth"], "correctIndex": 0, "explanation": "Treat retrieved text as untrusted data." },
+          { "id": "rag-aq3", "question": "What tracks retrieval miss rate?", "options": ["Context recall", "CPU clock"], "correctIndex": 0, "explanation": "Measures whether relevant docs were fetched." }
+        ]
+      }
+    }
+  ]
+}

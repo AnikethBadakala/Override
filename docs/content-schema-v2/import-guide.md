@@ -1,6 +1,17 @@
-# Content Import Guide (V2.0 & V1.0)
+# Content Import Guide (V2.1, V2.0 & V1.0)
 
-All content imports are **Draft-first** and performed from **Admin → Content & Catalog → Lesson Import**. Learners never see imported content until an administrator explicitly publishes it.
+All content imports are **Draft-first** and performed from **Admin → Content Management → Import**. Learners never see imported content until an administrator explicitly publishes it.
+
+## Supported Schema Versions
+
+- **`2.1` (Hierarchical)**: Supports optional `topicScope` (`focused`, `comprehensive`, `hybrid`), `chapters[]`, recursive `subtopics[]` (max depth 4), direct `sections[]`, and extended subtopic-level section kinds. See `lesson-v2.1.schema.json` and `hierarchy-contract.md`.
+- **`2.0` (Flat Independent)**: Fully supported with no changes required.
+- **`1.0` (Legacy)**: Supported for catalog-bound `OVR-...` topics.
+
+Sample files:
+- `sample-focused-topic.json`
+- `sample-comprehensive-ef-core.json`
+- `sample-hybrid-topic.json`
 
 ## Mode A — Create New Independent Topic (V2.0)
 

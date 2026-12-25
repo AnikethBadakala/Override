@@ -210,7 +210,8 @@ public static class KnowledgeLibraryEndpoints
                     IsMastered: isMastered,
                     IsBookmarked: bookmarkSet.Contains(t.Id),
                     CreatedAtUtc: t.CreatedAtUtc,
-                    UpdatedAtUtc: lesson.PublishedAtUtc ?? t.UpdatedAtUtc);
+                    UpdatedAtUtc: lesson.PublishedAtUtc ?? t.UpdatedAtUtc,
+                    TopicScope: t.TopicScope);
             });
 
             if (!string.IsNullOrWhiteSpace(categoryId))
@@ -755,6 +756,51 @@ public static class KnowledgeLibraryEndpoints
           .WithName("AdminArchiveCollection");
 
         // =========================================================
+        // Admin Independent Library Statistics (No Legacy Counts)
+        // =========================================================
+
+        app.MapGet("/api/admin/library-stats", async (
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var topics = await dbContext.CatalogNodes
+                .AsNoTracking()
+                .Where(n => n.NodeType == CatalogNodeTypes.Topic && (n.IsActiveLibrary || n.IsArchived || n.IsContentDeleted))
+                .Select(n => new { n.Id, n.IsArchived, n.IsContentDeleted, n.IsActiveLibrary })
+                .ToListAsync(cancellationToken);
+
+            var publishedTopicIds = (await dbContext.Lessons
+                .AsNoTracking()
+                .Where(l => l.Status == LessonStatuses.Published && l.IsActivePublished)
+                .Select(l => l.TopicId)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+                .ToHashSet(StringComparer.Ordinal);
+
+            var deletedCount = topics.Count(t => t.IsContentDeleted);
+            var archivedCount = topics.Count(t => !t.IsContentDeleted && t.IsArchived);
+            var publishedCount = topics.Count(t => !t.IsContentDeleted && !t.IsArchived && t.IsActiveLibrary && publishedTopicIds.Contains(t.Id));
+            var draftCount = topics.Count(t => !t.IsContentDeleted && !t.IsArchived && t.IsActiveLibrary && !publishedTopicIds.Contains(t.Id));
+
+            var availableCategories = await dbContext.CatalogNodes
+                .AsNoTracking()
+                .CountAsync(n => n.NodeType == CatalogNodeTypes.Track && n.IsActiveLibrary && !n.IsArchived, cancellationToken);
+
+            var availableCollections = await dbContext.CatalogNodes
+                .AsNoTracking()
+                .CountAsync(n => n.NodeType == CatalogNodeTypes.Module && n.IsActiveLibrary && !n.IsArchived, cancellationToken);
+
+            return Results.Ok(new AdminLibraryStatsDto(
+                PublishedTopics: publishedCount,
+                DraftTopics: draftCount,
+                ArchivedTopics: archivedCount,
+                DeletedTopics: deletedCount,
+                AvailableCategories: availableCategories,
+                AvailableCollections: availableCollections));
+        }).RequireAuthorization(AuthPolicies.AdminOnly)
+          .WithName("AdminGetLibraryStats");
+
+        // =========================================================
         // Admin Independent Topic Management
         // =========================================================
 
@@ -762,7 +808,9 @@ public static class KnowledgeLibraryEndpoints
             string? search,
             string? categoryId,
             string? collectionId,
+            string? status,
             bool? includeArchived,
+            bool? includeDeleted,
             int? page,
             int? pageSize,
             OverrideDbContext dbContext,
@@ -771,14 +819,45 @@ public static class KnowledgeLibraryEndpoints
             var safePage = Math.Max(1, page ?? 1);
             var safePageSize = Math.Clamp(pageSize ?? 50, 1, 200);
             var term = (search ?? string.Empty).Trim().ToLowerInvariant();
+            var statusFilter = (status ?? string.Empty).Trim();
 
             var query = dbContext.CatalogNodes
                 .AsNoTracking()
-                .Where(n => n.NodeType == CatalogNodeTypes.Topic && n.IsActiveLibrary);
+                .Where(n => n.NodeType == CatalogNodeTypes.Topic && (n.IsActiveLibrary || n.IsContentDeleted));
 
-            if (includeArchived != true)
+            if (string.Equals(statusFilter, "Deleted", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(n => n.IsContentDeleted);
+            }
+            else if (includeDeleted != true)
+            {
+                query = query.Where(n => !n.IsContentDeleted);
+            }
+
+            if (string.Equals(statusFilter, "Archived", StringComparison.OrdinalIgnoreCase))
+            {
+                query = query.Where(n => n.IsArchived && !n.IsContentDeleted);
+            }
+            else if (includeArchived != true && string.IsNullOrEmpty(statusFilter))
             {
                 query = query.Where(n => !n.IsArchived);
+            }
+
+            if (string.Equals(statusFilter, "Published", StringComparison.OrdinalIgnoreCase))
+            {
+                var pubIds = dbContext.Lessons
+                    .AsNoTracking()
+                    .Where(l => l.Status == LessonStatuses.Published && l.IsActivePublished)
+                    .Select(l => l.TopicId);
+                query = query.Where(n => !n.IsArchived && !n.IsContentDeleted && pubIds.Contains(n.Id));
+            }
+            else if (string.Equals(statusFilter, "Draft", StringComparison.OrdinalIgnoreCase))
+            {
+                var pubIds = dbContext.Lessons
+                    .AsNoTracking()
+                    .Where(l => l.Status == LessonStatuses.Published && l.IsActivePublished)
+                    .Select(l => l.TopicId);
+                query = query.Where(n => !n.IsArchived && !n.IsContentDeleted && !pubIds.Contains(n.Id));
             }
 
             if (!string.IsNullOrWhiteSpace(categoryId))
@@ -820,8 +899,22 @@ public static class KnowledgeLibraryEndpoints
                 .Select(g => new
                 {
                     TopicId = g.Key,
+                    ActivePublishedLessonId = g
+                        .Where(l => l.Status == LessonStatuses.Published && l.IsActivePublished)
+                        .Select(l => (Guid?)l.Id)
+                        .FirstOrDefault(),
                     ActivePublishedRevision = g
                         .Where(l => l.Status == LessonStatuses.Published && l.IsActivePublished)
+                        .Select(l => (int?)l.Revision)
+                        .FirstOrDefault(),
+                    LatestDraftLessonId = g
+                        .Where(l => l.Status == LessonStatuses.Draft)
+                        .OrderByDescending(l => l.Revision)
+                        .Select(l => (Guid?)l.Id)
+                        .FirstOrDefault(),
+                    LatestDraftRevision = g
+                        .Where(l => l.Status == LessonStatuses.Draft)
+                        .OrderByDescending(l => l.Revision)
                         .Select(l => (int?)l.Revision)
                         .FirstOrDefault(),
                     DraftCount = g.Count(l => l.Status == LessonStatuses.Draft),
@@ -849,6 +942,13 @@ public static class KnowledgeLibraryEndpoints
                     ? t.CategoryId
                     : col?.ParentId ?? (t.ParentId is not null && categoryNames.ContainsKey(t.ParentId) ? t.ParentId : null);
                 var catName = resolvedCatId is not null && categoryNames.TryGetValue(resolvedCatId, out var cn) ? cn : t.LearningTrack;
+                var contentStatus = t.IsContentDeleted
+                    ? "Deleted"
+                    : t.IsArchived
+                        ? "Archived"
+                        : st?.ActivePublishedRevision is not null
+                            ? "Published"
+                            : "Draft";
 
                 return new AdminTopicDto(
                     Id: t.Id,
@@ -862,12 +962,18 @@ public static class KnowledgeLibraryEndpoints
                     DisplayOrder: t.DisplayOrder,
                     IsArchived: t.IsArchived,
                     IsLegacy: t.IsLegacy,
-                    Availability: st?.ActivePublishedRevision is not null ? "Available" : "Draft Only",
+                    Availability: contentStatus == "Published" ? "Available" : contentStatus,
                     ActivePublishedRevision: st?.ActivePublishedRevision,
                     DraftCount: st?.DraftCount ?? 0,
                     TotalRevisions: st?.TotalRevisions ?? 0,
                     CreatedAtUtc: t.CreatedAtUtc,
-                    UpdatedAtUtc: t.UpdatedAtUtc);
+                    UpdatedAtUtc: t.UpdatedAtUtc,
+                    ContentStatus: contentStatus,
+                    IsContentDeleted: t.IsContentDeleted,
+                    ActivePublishedLessonId: st?.ActivePublishedLessonId,
+                    LatestDraftRevision: st?.LatestDraftRevision,
+                    LatestDraftLessonId: st?.LatestDraftLessonId,
+                    TopicScope: t.TopicScope);
             }).ToList();
 
             return Results.Ok(new PagedResponse<AdminTopicDto>(items, totalCount, safePage, safePageSize));
@@ -950,6 +1056,7 @@ public static class KnowledgeLibraryEndpoints
                 Sequence = $"IND-{maxOrder + 1:D3}",
                 DisplayOrder = request.DisplayOrder ?? (maxOrder + 1),
                 TagsJson = KnowledgeLibraryService.SerializeTags(request.Tags),
+                TopicScope = LessonHierarchy.NormalizeTopicScope(request.TopicScope),
                 IsLearnable = true,
                 IsActiveLibrary = true,
                 IsArchived = false,
@@ -1029,6 +1136,11 @@ public static class KnowledgeLibraryEndpoints
             topic.LearningTrack = category.Name;
             topic.ModuleName = collection?.Name;
             topic.TagsJson = KnowledgeLibraryService.SerializeTags(request.Tags);
+            if (request.TopicScope is not null)
+            {
+                var trimmedScope = request.TopicScope.Trim();
+                topic.TopicScope = trimmedScope.Length == 0 ? null : LessonHierarchy.NormalizeTopicScope(trimmedScope);
+            }
             if (request.DisplayOrder.HasValue)
             {
                 topic.DisplayOrder = request.DisplayOrder.Value;
@@ -1058,7 +1170,8 @@ public static class KnowledgeLibraryEndpoints
                 topic.DisplayOrder, topic.IsArchived, topic.IsLegacy,
                 st?.ActivePublishedRevision is not null ? "Available" : "Draft Only",
                 st?.ActivePublishedRevision, st?.DraftCount ?? 0, st?.TotalRevisions ?? 0,
-                topic.CreatedAtUtc, topic.UpdatedAtUtc));
+                topic.CreatedAtUtc, topic.UpdatedAtUtc,
+                TopicScope: topic.TopicScope));
         }).RequireAuthorization(AuthPolicies.AdminOnly)
           .WithName("AdminUpdateTopic");
 
@@ -1370,7 +1483,8 @@ public sealed record LibraryTopicCardDto(
     bool IsMastered,
     bool IsBookmarked,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    string? TopicScope = null);
 
 public sealed record AdminCategoryDto(
     string Id,
@@ -1397,6 +1511,14 @@ public sealed record AdminCollectionDto(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc);
 
+public sealed record AdminLibraryStatsDto(
+    int PublishedTopics,
+    int DraftTopics,
+    int ArchivedTopics,
+    int DeletedTopics,
+    int AvailableCategories,
+    int AvailableCollections);
+
 public sealed record AdminTopicDto(
     string Id,
     string Title,
@@ -1414,7 +1536,13 @@ public sealed record AdminTopicDto(
     int DraftCount,
     int TotalRevisions,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    string ContentStatus = "Draft",
+    bool IsContentDeleted = false,
+    Guid? ActivePublishedLessonId = null,
+    int? LatestDraftRevision = null,
+    Guid? LatestDraftLessonId = null,
+    string? TopicScope = null);
 
 public sealed record SaveCategoryRequest(
     string Name,
@@ -1433,7 +1561,8 @@ public sealed record SaveTopicRequest(
     string Title,
     string? Description = null,
     string[]? Tags = null,
-    int? DisplayOrder = null);
+    int? DisplayOrder = null,
+    string? TopicScope = null);
 
 public sealed record ReorderNodesRequest(
     IReadOnlyList<string> OrderedIds);

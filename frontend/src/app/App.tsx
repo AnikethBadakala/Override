@@ -9,6 +9,8 @@ import { BookmarksPage } from '../features/bookmarks/BookmarksPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { LibraryPage } from '../features/library/LibraryPage';
 import { MyLearningPage } from '../features/my-learning/MyLearningPage';
+import { ProjectLabPage } from '../features/projects/ProjectLabPage';
+import { ProjectWorkspacePage } from '../features/projects/ProjectWorkspacePage';
 import { LearningWorkspacePage } from '../features/workspace/LearningWorkspacePage';
 import { AppRefreshProvider, useAppRefresh } from '../lib/appRefresh';
 import { useAuth } from '../lib/auth';
@@ -66,6 +68,8 @@ function ProtectedRoutes() {
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/workspace" element={<LearningWorkspacePage />} />
         <Route path="/workspace/:topicId" element={<LearningWorkspacePage />} />
+        <Route path="/projects" element={<ProjectLabPage />} />
+        <Route path="/projects/:projectId" element={<ProjectWorkspacePage />} />
         <Route path="/bookmarks" element={<BookmarksPage />} />
         <Route path="/my-learning" element={<MyLearningPage />} />
         <Route

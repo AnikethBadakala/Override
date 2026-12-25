@@ -878,12 +878,18 @@ export function archiveAdminCollection(
   });
 }
 
+export function fetchAdminLibraryStats(signal?: AbortSignal): Promise<import('../types').AdminLibraryStats> {
+  return requestJson('/api/admin/library-stats', { signal });
+}
+
 export function fetchAdminTopics(
   params: {
     search?: string;
     categoryId?: string;
     collectionId?: string;
+    status?: string;
     includeArchived?: boolean;
+    includeDeleted?: boolean;
     page?: number;
     pageSize?: number;
   } = {},
@@ -894,7 +900,9 @@ export function fetchAdminTopics(
       search: params.search,
       categoryId: params.categoryId,
       collectionId: params.collectionId,
+      status: params.status,
       includeArchived: params.includeArchived ? 'true' : undefined,
+      includeDeleted: params.includeDeleted ? 'true' : undefined,
       page: params.page ?? 1,
       pageSize: params.pageSize ?? 50,
     })}`,
@@ -909,6 +917,7 @@ export function createAdminTopic(payload: {
   description?: string | null;
   tags?: string[];
   displayOrder?: number;
+  topicScope?: string | null;
 }): Promise<{ topic: AdminTopicItem; duplicateWarning: string | null }> {
   return requestJson('/api/admin/topics', {
     method: 'POST',
@@ -925,6 +934,7 @@ export function updateAdminTopic(
     description?: string | null;
     tags?: string[];
     displayOrder?: number;
+    topicScope?: string | null;
   },
 ): Promise<AdminTopicItem> {
   return requestJson<AdminTopicItem>(`/api/admin/topics/${encodeURIComponent(id)}`, {
@@ -1078,6 +1088,7 @@ export function createBookmarkEntry(payload: {
   difficultyLevel?: string | null;
   sectionId?: string | null;
   sectionTitle?: string | null;
+  hierarchyPath?: string | null;
   lessonRevision?: number | null;
 }): Promise<import('../types').BookmarkItem> {
   return requestJson('/api/learning/bookmarks', {
@@ -1142,6 +1153,34 @@ export function deleteAdminTopicPermanent(
     `/api/admin/topics/${encodeURIComponent(topicId)}${buildQuery({ confirmTitle, reason })}`,
     { method: 'DELETE' },
   );
+}
+
+export function fetchTopicDeleteContentImpact(
+  topicId: string,
+  signal?: AbortSignal,
+): Promise<import('../types').DeleteContentImpact> {
+  return requestJson(`/api/admin/topics/${encodeURIComponent(topicId)}/delete-content-impact`, { signal });
+}
+
+export function deleteTopicContent(
+  topicId: string,
+  confirmTitle: string,
+  reason: string,
+): Promise<{ topicId: string; title: string; isContentDeleted: boolean; deletedRevisions: number; preservedAssessmentAttempts: number }> {
+  return requestJson(`/api/admin/topics/${encodeURIComponent(topicId)}/delete-content`, {
+    method: 'POST',
+    body: { confirmTitle, reason },
+  });
+}
+
+export function restoreLessonRevision(
+  lessonId: string,
+  reason?: string,
+): Promise<{ id: string; topicId: string; revision: number; restoredFromRevision: number; status: string; title: string }> {
+  return requestJson(`/api/admin/lessons/${encodeURIComponent(lessonId)}/restore`, {
+    method: 'POST',
+    body: { reason: reason || null },
+  });
 }
 
 export function fetchAdminAuditLogs(

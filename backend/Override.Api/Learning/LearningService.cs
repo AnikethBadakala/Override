@@ -947,7 +947,8 @@ public sealed record TopicProgressDetailDto(
     int[] CompletedObjectiveIndices,
     string? LastVisitedSectionId,
     string[] PassedLevels,
-    int LatestBestScorePercent);
+    int LatestBestScorePercent,
+    Override.Api.Lessons.HierarchyProgressDto? HierarchyProgress = null);
 
 public sealed record BookmarkDto(
     Guid Id,
@@ -967,7 +968,8 @@ public sealed record BookmarkDto(
     string? CategoryId = null,
     string ProgressStatus = TopicProgressStatuses.NotStarted,
     int ProgressPercent = 0,
-    bool IsMastered = false);
+    bool IsMastered = false,
+    string? HierarchyPath = null);
 
 public sealed record CreateBookmarkRequest(
     string TopicId,
@@ -975,7 +977,8 @@ public sealed record CreateBookmarkRequest(
     string? DifficultyLevel = null,
     string? SectionId = null,
     string? SectionTitle = null,
-    int? LessonRevision = null);
+    int? LessonRevision = null,
+    string? HierarchyPath = null);
 
 public sealed record PersonalNoteDto(
     Guid Id,

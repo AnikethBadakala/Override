@@ -8,6 +8,7 @@ import {
   EyeOff,
   FileJson,
   FileSpreadsheet,
+  FolderGit2,
   History,
   KeyRound,
   Layers,
@@ -27,6 +28,7 @@ import {
   fetchAdminCatalogStats,
   fetchAdminLessonDetail,
   fetchAdminLessons,
+  fetchAdminLibraryStats,
   fetchAdminSuggestions,
   fetchAdminUsers,
   fetchImportHistory,
@@ -45,6 +47,7 @@ import type {
   AdminCatalogStats,
   AdminLessonDetail,
   AdminLessonSummary,
+  AdminLibraryStats,
   AdminTopicAvailabilityItem,
   AdminUserSummary,
   AppRole,
@@ -63,19 +66,25 @@ import { StatCard } from '../../components/DashboardWidgets';
 import { EmptyState, LoadingState, Modal, Toast } from '../../components/SharedUI';
 import { ContentBlockRenderer } from '../../components/ContentBlockRenderer';
 import { AssessmentPanel } from '../../components/workspace/AssessmentPanel';
+import { flattenLevelSections } from '../../lib/lessonHierarchy';
 import {
   CategoriesCollectionsPanel,
   ImportV2Panel,
-  IndependentTopicsPanel,
 } from './KnowledgeLibraryAdmin';
 import { ContentLifecyclePanel } from './ContentLifecyclePanel';
+import { UnifiedTopicsPanel } from './UnifiedTopicsPanel';
+import { ProjectManagementAdmin } from './ProjectManagementAdmin';
 import './admin.css';
 
 const LearningAnalyticsPanel = lazy(() =>
   import('./LearningAnalyticsPanel').then((m) => ({ default: m.LearningAnalyticsPanel })),
 );
+const ProjectAnalyticsPanel = lazy(() =>
+  import('./ProjectAnalyticsPanel').then((m) => ({ default: m.ProjectAnalyticsPanel })),
+);
 
-type AdminTab = 'users' | 'content' | 'analytics';
+type AdminTab = 'users' | 'content' | 'projects' | 'analytics';
+type AnalyticsSubTab = 'knowledge' | 'projects';
 type ContentSubTab = 'categories' | 'topics' | 'import-v2' | 'manage' | 'lifecycle' | 'lessons' | 'catalog' | 'availability' | 'history';
 
 const ACCESS_ID_HINT =
@@ -102,7 +111,10 @@ function statusBadgeClass(status: string): string {
 export function AdminPage() {
   const { appUser } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>('users');
+  const [analyticsSubTab, setAnalyticsSubTab] = useState<AnalyticsSubTab>('knowledge');
   const [contentSubTab, setContentSubTab] = useState<ContentSubTab>('topics');
+  const [importTargetTopicId, setImportTargetTopicId] = useState<string | null>(null);
+  const [libraryStats, setLibraryStats] = useState<AdminLibraryStats | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // User Management state
@@ -124,7 +136,7 @@ export function AdminPage() {
   const [replacing, setReplacing] = useState(false);
 
   // Catalog Stats & CSV Import state
-  const [catalogStats, setCatalogStats] = useState<AdminCatalogStats | null>(null);
+  const [, setCatalogStats] = useState<AdminCatalogStats | null>(null);
   const [catalogStatsError, setCatalogStatsError] = useState<string | null>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
   const [csvFile, setCsvFile] = useState<File | null>(null);
@@ -193,11 +205,15 @@ export function AdminPage() {
   const loadCatalogStats = useCallback(async (signal?: AbortSignal) => {
     setCatalogStatsError(null);
     try {
-      const stats = await fetchAdminCatalogStats(signal);
+      const [stats, libStats] = await Promise.all([
+        fetchAdminCatalogStats(signal),
+        fetchAdminLibraryStats(signal),
+      ]);
       setCatalogStats(stats);
+      setLibraryStats(libStats);
     } catch (err) {
       if (!signal?.aborted) {
-        setCatalogStatsError(err instanceof Error ? err.message : 'Unable to load catalog stats.');
+        setCatalogStatsError(err instanceof Error ? err.message : 'Unable to load library stats.');
       }
     }
   }, []);
@@ -581,7 +597,17 @@ export function AdminPage() {
           onClick={() => setActiveTab('content')}
         >
           <Database size={16} />
-          <span>Content & Catalog</span>
+          <span>Content Management</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'projects'}
+          className={`admin-tab ${activeTab === 'projects' ? 'active' : ''}`}
+          onClick={() => setActiveTab('projects')}
+        >
+          <FolderGit2 size={16} />
+          <span>Project Management</span>
         </button>
         <button
           type="button"
@@ -595,10 +621,40 @@ export function AdminPage() {
         </button>
       </div>
 
-      {activeTab === 'analytics' ? (
-        <Suspense fallback={<LoadingState label="Loading Learning Analytics..." />}>
-          <LearningAnalyticsPanel />
-        </Suspense>
+      {activeTab === 'projects' ? (
+        <ProjectManagementAdmin onNotify={(msg) => setToastMsg(msg)} />
+      ) : activeTab === 'analytics' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div className="admin-tabs" role="tablist" aria-label="Analytics views">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={analyticsSubTab === 'knowledge'}
+              className={`admin-tab ${analyticsSubTab === 'knowledge' ? 'active' : ''}`}
+              onClick={() => setAnalyticsSubTab('knowledge')}
+            >
+              <Database size={15} /> Knowledge Library
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={analyticsSubTab === 'projects'}
+              className={`admin-tab ${analyticsSubTab === 'projects' ? 'active' : ''}`}
+              onClick={() => setAnalyticsSubTab('projects')}
+            >
+              <FolderGit2 size={15} /> AI Project Lab
+            </button>
+          </div>
+          {analyticsSubTab === 'knowledge' ? (
+            <Suspense fallback={<LoadingState label="Loading Learning Analytics..." />}>
+              <LearningAnalyticsPanel />
+            </Suspense>
+          ) : (
+            <Suspense fallback={<LoadingState label="Loading AI Project Lab Analytics..." />}>
+              <ProjectAnalyticsPanel />
+            </Suspense>
+          )}
+        </div>
       ) : activeTab === 'users' ? (
         <>
           <section className="bento-card">
@@ -805,45 +861,36 @@ export function AdminPage() {
 
           <div className="stats-row">
             <StatCard
-              label="Catalog Tracks"
-              value={catalogStats ? catalogStats.tracks.toLocaleString() : '—'}
-              subtext={catalogStats ? `${catalogStats.modules.toLocaleString()} modules` : 'Loading...'}
-              icon={<Database size={20} />}
-              tone="lavender"
-            />
-            <StatCard
-              label="Catalog Topics"
-              value={catalogStats ? catalogStats.topics.toLocaleString() : '—'}
-              subtext={catalogStats ? `${catalogStats.subtopics.toLocaleString()} subtopics` : 'Loading...'}
-              icon={<Layers size={20} />}
-              tone="peach"
-            />
-            <StatCard
-              label="Published Lessons"
-              value={catalogStats ? catalogStats.availableLessons.toLocaleString() : '—'}
-              subtext={catalogStats ? `${catalogStats.draftLessons.toLocaleString()} draft(s)` : 'Active published'}
+              label="Published Topics"
+              value={libraryStats ? libraryStats.publishedTopics.toLocaleString() : '—'}
+              subtext="Independent topics live"
               icon={<CheckCircle2 size={20} />}
               tone="mint"
             />
             <StatCard
-              label="Source Records"
-              value={catalogStats ? catalogStats.sourceRecords.toLocaleString() : '—'}
-              subtext={catalogStats ? `${catalogStats.prerequisiteLinks.toLocaleString()} prereq links` : 'Provenance only'}
+              label="Draft Topics"
+              value={libraryStats ? libraryStats.draftTopics.toLocaleString() : '—'}
+              subtext="Unpublished independent topics"
+              icon={<FileJson size={20} />}
+              tone="peach"
+            />
+            <StatCard
+              label="Archived Topics"
+              value={libraryStats ? libraryStats.archivedTopics.toLocaleString() : '—'}
+              subtext={libraryStats && libraryStats.deletedTopics > 0 ? `${libraryStats.deletedTopics} content deleted` : 'Hidden from learners'}
               icon={<AlertTriangle size={20} />}
               tone="neutral"
             />
+            <StatCard
+              label="Categories & Collections"
+              value={libraryStats ? libraryStats.availableCategories.toLocaleString() : '—'}
+              subtext={libraryStats ? `${libraryStats.availableCollections.toLocaleString()} collection(s)` : 'Loading...'}
+              icon={<Layers size={20} />}
+              tone="lavender"
+            />
           </div>
 
-          <div className="admin-tabs" role="tablist" aria-label="Content & Catalog sections" style={{ flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={contentSubTab === 'categories'}
-              className={`admin-tab ${contentSubTab === 'categories' ? 'active' : ''}`}
-              onClick={() => setContentSubTab('categories')}
-            >
-              <Layers size={15} /> Categories & Collections
-            </button>
+          <div className="admin-tabs" role="tablist" aria-label="Content Management sections" style={{ flexWrap: 'wrap' }}>
             <button
               type="button"
               role="tab"
@@ -851,72 +898,92 @@ export function AdminPage() {
               className={`admin-tab ${contentSubTab === 'topics' ? 'active' : ''}`}
               onClick={() => setContentSubTab('topics')}
             >
-              <Database size={15} /> Topics
+              <Database size={15} /> Manage Topics
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={contentSubTab === 'import-v2'}
               className={`admin-tab ${contentSubTab === 'import-v2' ? 'active' : ''}`}
-              onClick={() => setContentSubTab('import-v2')}
+              onClick={() => {
+                setImportTargetTopicId(null);
+                setContentSubTab('import-v2');
+              }}
             >
-              <Upload size={15} /> Import V2.0
+              <Upload size={15} /> Import Content
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={contentSubTab === 'manage'}
-              className={`admin-tab ${contentSubTab === 'manage' ? 'active' : ''}`}
-              onClick={() => setContentSubTab('manage')}
+              aria-selected={contentSubTab === 'categories'}
+              className={`admin-tab ${contentSubTab === 'categories' ? 'active' : ''}`}
+              onClick={() => setContentSubTab('categories')}
             >
-              <Send size={15} /> Drafts & Published
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={contentSubTab === 'lifecycle'}
-              className={`admin-tab ${contentSubTab === 'lifecycle' ? 'active' : ''}`}
-              onClick={() => setContentSubTab('lifecycle')}
-            >
-              <Trash2 size={15} /> Lifecycle & Deletion
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={contentSubTab === 'lessons'}
-              className={`admin-tab ${contentSubTab === 'lessons' ? 'active' : ''}`}
-              onClick={() => setContentSubTab('lessons')}
-            >
-              <FileJson size={15} /> V1.0 Import
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={contentSubTab === 'catalog'}
-              className={`admin-tab ${contentSubTab === 'catalog' ? 'active' : ''}`}
-              onClick={() => setContentSubTab('catalog')}
-            >
-              <FileSpreadsheet size={15} /> Legacy V11 CSV
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={contentSubTab === 'availability'}
-              className={`admin-tab ${contentSubTab === 'availability' ? 'active' : ''}`}
-              onClick={() => setContentSubTab('availability')}
-            >
-              <Layers size={15} /> Legacy Availability
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={contentSubTab === 'history'}
-              className={`admin-tab ${contentSubTab === 'history' ? 'active' : ''}`}
-              onClick={() => setContentSubTab('history')}
-            >
-              <History size={15} /> Import History
+              <Layers size={15} /> Categories &amp; Collections
             </button>
           </div>
+
+          <details className="card-surface" style={{ padding: '0.65rem 0.9rem', borderRadius: 'var(--radius-md)', marginBottom: '0.5rem' }}>
+            <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.86rem', color: 'var(--color-text-secondary)' }}>
+              Advanced Administration (Legacy Imports, Audit Logs &amp; History)
+            </summary>
+            <div className="admin-tabs" role="tablist" aria-label="Advanced Administration tools" style={{ flexWrap: 'wrap', marginTop: '0.65rem', marginBottom: 0 }}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={contentSubTab === 'manage'}
+                className={`admin-tab ${contentSubTab === 'manage' ? 'active' : ''}`}
+                onClick={() => setContentSubTab('manage')}
+              >
+                <Send size={14} /> All Revisions
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={contentSubTab === 'lifecycle'}
+                className={`admin-tab ${contentSubTab === 'lifecycle' ? 'active' : ''}`}
+                onClick={() => setContentSubTab('lifecycle')}
+              >
+                <Trash2 size={14} /> Audit &amp; Lifecycle
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={contentSubTab === 'lessons'}
+                className={`admin-tab ${contentSubTab === 'lessons' ? 'active' : ''}`}
+                onClick={() => setContentSubTab('lessons')}
+              >
+                <FileJson size={14} /> Legacy V1.0 Import
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={contentSubTab === 'catalog'}
+                className={`admin-tab ${contentSubTab === 'catalog' ? 'active' : ''}`}
+                onClick={() => setContentSubTab('catalog')}
+              >
+                <FileSpreadsheet size={14} /> Legacy V11 CSV
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={contentSubTab === 'availability'}
+                className={`admin-tab ${contentSubTab === 'availability' ? 'active' : ''}`}
+                onClick={() => setContentSubTab('availability')}
+              >
+                <Layers size={14} /> Legacy Availability
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={contentSubTab === 'history'}
+                className={`admin-tab ${contentSubTab === 'history' ? 'active' : ''}`}
+                onClick={() => setContentSubTab('history')}
+              >
+                <History size={14} /> Import History
+              </button>
+            </div>
+          </details>
 
           {contentSubTab === 'categories' ? (
             <CategoriesCollectionsPanel onNotify={(msg) => setToastMsg(msg)} />
@@ -927,11 +994,19 @@ export function AdminPage() {
           ) : null}
 
           {contentSubTab === 'topics' ? (
-            <IndependentTopicsPanel onNotify={(msg) => setToastMsg(msg)} />
+            <UnifiedTopicsPanel
+              onNotify={(msg) => setToastMsg(msg)}
+              onUpdateTopicContent={(topicId) => {
+                setImportTargetTopicId(topicId);
+                setContentSubTab('import-v2');
+              }}
+              onStatsChanged={() => void loadCatalogStats()}
+            />
           ) : null}
 
           {contentSubTab === 'import-v2' ? (
             <ImportV2Panel
+              initialUpdateTopicId={importTargetTopicId}
               onNotify={(msg) => setToastMsg(msg)}
               onImported={() => {
                 void loadCatalogStats();
@@ -1622,8 +1697,11 @@ export function AdminPage() {
               </div>
             </div>
 
-            {activePreviewLevelData.sections.map((section) => (
+            {flattenLevelSections(activePreviewLevelData).map(({ section, hierarchyPath }) => (
               <div key={section.id} className="validation-panel">
+                {hierarchyPath ? (
+                  <div className="hierarchy-reading-path">{hierarchyPath}</div>
+                ) : null}
                 <h3>{section.title}</h3>
                 {section.blocks.map((block) => (
                   <ContentBlockRenderer key={block.id} block={block} />

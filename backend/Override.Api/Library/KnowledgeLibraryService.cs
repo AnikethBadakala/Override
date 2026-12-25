@@ -12,13 +12,46 @@ public static class KnowledgeLibraryService
     public const string CollectionPrefix = "COL-";
     public const string TopicPrefix = "TOP-";
 
+    private static readonly SemaphoreSlim ImportLock = new(1, 1);
+
     private static readonly HashSet<string> AllowedV2RootKeys = new(StringComparer.Ordinal)
     {
         "schemaVersion", "title", "description", "category", "collection",
         "tags", "sources", "levels"
     };
 
+    private static readonly HashSet<string> AllowedV21RootKeys = new(StringComparer.Ordinal)
+    {
+        "schemaVersion", "topicScope", "title", "description", "category", "collection",
+        "tags", "sources", "levels"
+    };
+
     private static readonly string[] RequiredV2Levels = ["beginner", "intermediate", "advanced"];
+
+    /// <summary>
+    /// Normalizes a title for duplicate detection (lowercase, collapsed whitespace, trimmed punctuation spacing).
+    /// </summary>
+    public static string NormalizeTitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return string.Empty;
+        var chars = title.Trim().ToLowerInvariant().ToCharArray();
+        var sb = new System.Text.StringBuilder(chars.Length);
+        var lastWasSpace = true;
+        foreach (var ch in chars)
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                sb.Append(ch);
+                lastWasSpace = false;
+            }
+            else if (!lastWasSpace)
+            {
+                sb.Append(' ');
+                lastWasSpace = true;
+            }
+        }
+        return sb.ToString().Trim();
+    }
 
     public static string GenerateCategoryId() => GeneratePrefixedId(CategoryPrefix);
     public static string GenerateCollectionId() => GeneratePrefixedId(CollectionPrefix);
@@ -143,12 +176,26 @@ public static class KnowledgeLibraryService
                 return new V2LessonValidationResult(false, errors, warnings, duplicateMatches, null, null);
             }
 
-            LessonService.ValidateExactKeys(root, AllowedV2RootKeys, "root", errors);
-
             var schemaVersion = LessonService.RequireNonEmptyString(root, "schemaVersion", "root", errors);
-            if (schemaVersion is not null && !string.Equals(schemaVersion, LessonService.SupportedSchemaVersionV2, StringComparison.Ordinal))
+            var isV21 = string.Equals(schemaVersion, LessonHierarchy.SchemaVersionV21, StringComparison.Ordinal);
+            if (schemaVersion is not null && !LessonHierarchy.IsSupportedV2Schema(schemaVersion))
             {
-                errors.Add($"Unsupported schemaVersion '{schemaVersion}'. Expected '{LessonService.SupportedSchemaVersionV2}'.");
+                errors.Add($"Unsupported schemaVersion '{schemaVersion}'. Expected '{LessonHierarchy.SchemaVersionV2}' or '{LessonHierarchy.SchemaVersionV21}'.");
+            }
+
+            LessonService.ValidateExactKeys(root, isV21 ? AllowedV21RootKeys : AllowedV2RootKeys, "root", errors);
+
+            string? topicScope = null;
+            if (isV21 && root.TryGetProperty("topicScope", out var scopeEl) && scopeEl.ValueKind != JsonValueKind.Null)
+            {
+                if (scopeEl.ValueKind != JsonValueKind.String || LessonHierarchy.NormalizeTopicScope(scopeEl.GetString()) is null)
+                {
+                    errors.Add("root.topicScope must be 'focused', 'comprehensive', or 'hybrid' when provided.");
+                }
+                else
+                {
+                    topicScope = LessonHierarchy.NormalizeTopicScope(scopeEl.GetString());
+                }
             }
 
             var title = LessonService.RequireNonEmptyString(root, "title", "root", errors);
@@ -200,11 +247,14 @@ public static class KnowledgeLibraryService
             }
 
             var seenLevels = new HashSet<string>(StringComparer.Ordinal);
+            var seenNodeIds = new HashSet<string>(StringComparer.Ordinal);
             var seenSectionIds = new HashSet<string>(StringComparer.Ordinal);
             var seenBlockIds = new HashSet<string>(StringComparer.Ordinal);
             var seenQuestionIds = new HashSet<string>(StringComparer.Ordinal);
             var assetKeys = new List<string>();
             var levelSummaries = new List<V2LevelSummary>();
+            var chapterCount = 0;
+            var subtopicCount = 0;
             var sectionCount = 0;
             var blockCount = 0;
             var questionCount = 0;
@@ -224,7 +274,9 @@ public static class KnowledgeLibraryService
 
                     LessonService.ValidateExactKeys(
                         levelEl,
-                        ["level", "objectives", "estimatedMinutes", "sections", "assessment"],
+                        isV21
+                            ? ["level", "objectives", "estimatedMinutes", "sections", "chapters", "assessment"]
+                            : ["level", "objectives", "estimatedMinutes", "sections", "assessment"],
                         levelPath,
                         errors);
 
@@ -245,55 +297,71 @@ public static class KnowledgeLibraryService
                     var estMin = LessonService.RequireInt(levelEl, "estimatedMinutes", levelPath, min: 1, max: null, errors) ?? 0;
                     totalEstimatedMinutes += estMin;
 
-                    var lvlSections = 0;
-                    if (LessonService.TryGetArray(levelEl, "sections", levelPath, minItems: 1, maxItems: null, errors, out var sectionsEl))
+                    var lvlSectionsBefore = sectionCount;
+                    var lvlChaptersBefore = chapterCount;
+                    var lvlSubtopicsBefore = subtopicCount;
+                    var lvlNodeCount = 0;
+                    var lvlSectionCount = 0;
+
+                    if (!isV21)
                     {
-                        var secIdx = 0;
-                        foreach (var secEl in sectionsEl.EnumerateArray())
+                        // Strict V2.0 backward-compatible flat sections validation
+                        if (LessonService.TryGetArray(levelEl, "sections", levelPath, minItems: 1, maxItems: null, errors, out var sectionsEl))
                         {
-                            var secPath = $"{levelPath}.sections[{secIdx++}]";
-                            if (secEl.ValueKind != JsonValueKind.Object)
-                            {
-                                errors.Add($"{secPath} must be an object.");
-                                continue;
-                            }
-
-                            lvlSections++;
-                            sectionCount++;
-                            LessonService.ValidateExactKeys(secEl, ["id", "kind", "title", "blocks"], secPath, errors);
-
-                            var secId = LessonService.RequireNonEmptyString(secEl, "id", secPath, errors);
-                            if (secId is not null && !seenSectionIds.Add(secId))
-                            {
-                                errors.Add($"Duplicate section id '{secId}' within topic package.");
-                            }
-
-                            var kind = LessonService.RequireNonEmptyString(secEl, "kind", secPath, errors);
-                            if (kind is not null && !LessonService.AllowedSectionKinds.Contains(kind))
-                            {
-                                errors.Add($"{secPath}.kind '{kind}' is not supported.");
-                            }
-
-                            LessonService.RequireNonEmptyString(secEl, "title", secPath, errors);
-
-                            if (LessonService.TryGetArray(secEl, "blocks", secPath, minItems: 1, maxItems: null, errors, out var blocksEl))
-                            {
-                                var blkIdx = 0;
-                                foreach (var blkEl in blocksEl.EnumerateArray())
-                                {
-                                    var blkPath = $"{secPath}.blocks[{blkIdx++}]";
-                                    blockCount++;
-                                    LessonService.ValidateBlock(
-                                        blkEl,
-                                        blkPath,
-                                        seenBlockIds,
-                                        seenQuestionIds,
-                                        assetKeys,
-                                        errors);
-                                }
-                            }
+                            LessonHierarchy.ValidateSectionList(
+                                sectionsEl, levelPath, LessonService.AllowedSectionKinds,
+                                seenNodeIds, seenSectionIds, seenBlockIds, seenQuestionIds, assetKeys,
+                                ref lvlSectionCount, ref sectionCount, ref blockCount, errors);
                         }
                     }
+                    else
+                    {
+                        var hasDirectSections = false;
+                        var hasChapters = false;
+
+                        if (levelEl.TryGetProperty("sections", out var directSecsEl) && directSecsEl.ValueKind != JsonValueKind.Null)
+                        {
+                            if (directSecsEl.ValueKind != JsonValueKind.Array)
+                            {
+                                errors.Add($"{levelPath}.sections must be an array.");
+                            }
+                            else if (directSecsEl.GetArrayLength() > 0)
+                            {
+                                hasDirectSections = true;
+                                LessonHierarchy.ValidateSectionList(
+                                    directSecsEl, levelPath, LessonHierarchy.AllowedV21SectionKinds,
+                                    seenNodeIds, seenSectionIds, seenBlockIds, seenQuestionIds, assetKeys,
+                                    ref lvlSectionCount, ref sectionCount, ref blockCount, errors);
+                            }
+                        }
+
+                        if (levelEl.TryGetProperty("chapters", out var chaptersEl) && chaptersEl.ValueKind != JsonValueKind.Null)
+                        {
+                            if (chaptersEl.ValueKind != JsonValueKind.Array)
+                            {
+                                errors.Add($"{levelPath}.chapters must be an array.");
+                            }
+                            else if (chaptersEl.GetArrayLength() > 0)
+                            {
+                                hasChapters = true;
+                                LessonHierarchy.ValidateChapters(
+                                    chaptersEl, levelPath, LessonHierarchy.AllowedV21SectionKinds,
+                                    seenNodeIds, seenSectionIds, seenBlockIds, seenQuestionIds, assetKeys,
+                                    ref lvlNodeCount, ref lvlSectionCount,
+                                    ref chapterCount, ref subtopicCount, ref sectionCount, ref blockCount,
+                                    errors);
+                            }
+                        }
+
+                        if (!hasDirectSections && !hasChapters)
+                        {
+                            errors.Add($"{levelPath} must contain at least one direct section or chapter.");
+                        }
+                    }
+
+                    var lvlSections = sectionCount - lvlSectionsBefore;
+                    var lvlChapters = chapterCount - lvlChaptersBefore;
+                    var lvlSubtopics = subtopicCount - lvlSubtopicsBefore;
 
                     var lvlQuestions = 0;
                     if (!levelEl.TryGetProperty("assessment", out var assessmentEl)
@@ -321,7 +389,7 @@ public static class KnowledgeLibraryService
 
                     if (levelName is not null)
                     {
-                        levelSummaries.Add(new V2LevelSummary(levelName, lvlSections, estMin, lvlQuestions));
+                        levelSummaries.Add(new V2LevelSummary(levelName, lvlSections, estMin, lvlQuestions, lvlChapters, lvlSubtopics));
                     }
                 }
 
@@ -358,20 +426,24 @@ public static class KnowledgeLibraryService
             var canonicalJson = LessonService.CanonicalizeElement(root);
             var contentHash = LessonService.ComputeSha256Hex(canonicalJson);
 
-            // Check for potential duplicate titles (warning only, never blocks intentional independent topics)
+            // Check for potential duplicate titles (exact and normalized match; warning only)
             if (title is not null)
             {
-                var normalizedTitle = title.Trim().ToLowerInvariant();
-                var potentialDupes = await dbContext.CatalogNodes
+                var normalizedTitle = NormalizeTitle(title);
+                var activeTopics = await dbContext.CatalogNodes
                     .AsNoTracking()
                     .Where(n => n.NodeType == CatalogNodeTypes.Topic
                                 && n.IsActiveLibrary
                                 && !n.IsArchived
-                                && n.Name.ToLower() == normalizedTitle
+                                && !n.IsContentDeleted
                                 && (targetTopicId == null || n.Id != targetTopicId))
                     .Select(n => new { n.Id, n.Name, n.LearningTrack, n.ModuleName })
-                    .Take(5)
                     .ToListAsync(cancellationToken);
+
+                var potentialDupes = activeTopics
+                    .Where(n => string.Equals(NormalizeTitle(n.Name), normalizedTitle, StringComparison.Ordinal))
+                    .Take(5)
+                    .ToList();
 
                 foreach (var d in potentialDupes)
                 {
@@ -380,7 +452,7 @@ public static class KnowledgeLibraryService
                         $"An active topic titled '{d.Name}' already exists"
                         + (d.LearningTrack is not null ? $" in {d.LearningTrack}" : string.Empty)
                         + (d.ModuleName is not null ? $" / {d.ModuleName}" : string.Empty)
-                        + ". Intentional independent topics with similar or identical titles are permitted.");
+                        + ". To update it, switch to Update Existing Topic mode.");
                 }
             }
 
@@ -426,7 +498,10 @@ public static class KnowledgeLibraryService
                     ContentHash: contentHash,
                     CurrentRevision: currentRevision,
                     NextRevision: nextRevision ?? 1,
-                    IdenticalRevisionExists: identicalRevisionExists)
+                    IdenticalRevisionExists: identicalRevisionExists,
+                    TopicScope: topicScope,
+                    ChapterCount: chapterCount,
+                    SubtopicCount: subtopicCount)
                 : null;
 
             return new V2LessonValidationResult(
@@ -472,12 +547,13 @@ public static class KnowledgeLibraryService
 
         var summary = validation.Summary;
 
-        // Retry idempotency: if an identical contentHash was just created for a V2.0 topic and duplicate not explicitly confirmed, return NoOp.
-        if (!confirmDuplicate)
+        await ImportLock.WaitAsync(cancellationToken);
+        try
         {
+            // Retry/concurrency idempotency: always prevent creating a duplicate topic with the exact same V2.0 content hash.
             var identicalLesson = await dbContext.Lessons
                 .AsNoTracking()
-                .FirstOrDefaultAsync(l => l.ContentHash == summary.ContentHash && l.SchemaVersion == "2.0", cancellationToken);
+                .FirstOrDefaultAsync(l => l.ContentHash == summary.ContentHash && (l.SchemaVersion == "2.0" || l.SchemaVersion == "2.1"), cancellationToken);
 
             if (identicalLesson is not null)
             {
@@ -493,7 +569,23 @@ public static class KnowledgeLibraryService
                     [], validation.Warnings,
                     $"Identical content already exists on topic '{identicalLesson.Title}' (Rev {identicalLesson.Revision}). No duplicate created.");
             }
-        }
+
+            // Warn/require confirmation if a topic with the same normalized title exists.
+            if (validation.DuplicateWarnings.Count > 0 && !confirmDuplicate)
+            {
+                var dupNames = string.Join(", ", validation.DuplicateWarnings.Select(d => $"'{d.Title}' ({d.TopicId})"));
+                await LessonService.RecordLessonHistoryAsync(
+                    dbContext, safeSourceName, summary.ContentHash, importedByUserId,
+                    ImportStatuses.Conflict, 0, 1,
+                    new { mode = "create-v2", note = "Duplicate title requires explicit confirmation.", matches = validation.DuplicateWarnings },
+                    startedAt, cancellationToken);
+
+                return new LessonImportOutcome(
+                    safeSourceName, ImportStatuses.Conflict, null, null, summary.Title, null, summary.ContentHash,
+                    [$"A topic with a matching title already exists: {dupNames}. Use 'Update Existing Topic' to add a revision, or confirm intentional duplicate creation."],
+                    validation.Warnings,
+                    "Duplicate topic title detected. Confirm to create a separate topic or switch to Update Existing Topic.");
+            }
 
         // Validate category and optional collection
         var category = await dbContext.CatalogNodes
@@ -562,6 +654,7 @@ public static class KnowledgeLibraryService
                 Sequence = $"IND-{maxOrder + 1:D3}",
                 DisplayOrder = maxOrder + 1,
                 TagsJson = SerializeTags(summary.Tags),
+                TopicScope = summary.TopicScope,
                 IsLearnable = true,
                 IsActiveLibrary = true,
                 IsArchived = false,
@@ -576,7 +669,7 @@ public static class KnowledgeLibraryService
                 TopicId = topicId,
                 Revision = 1,
                 Title = summary.Title,
-                SchemaVersion = LessonService.SupportedSchemaVersionV2,
+                SchemaVersion = summary.SchemaVersion,
                 Status = LessonStatuses.Draft,
                 IsActivePublished = false,
                 DocumentJson = validation.CanonicalJson,
@@ -623,6 +716,11 @@ public static class KnowledgeLibraryService
                 safeSourceName, ImportStatuses.Failed, null, null, summary.Title, null, summary.ContentHash,
                 [safeErr], validation.Warnings, safeErr);
         }
+        }
+        finally
+        {
+            ImportLock.Release();
+        }
     }
 
     /// <summary>
@@ -639,16 +737,19 @@ public static class KnowledgeLibraryService
         var startedAt = DateTimeOffset.UtcNow;
         var safeSourceName = NormalizeSourceName(sourceName);
 
-        var targetTopic = await dbContext.CatalogNodes
-            .FirstOrDefaultAsync(n => n.Id == targetTopicId && n.NodeType == CatalogNodeTypes.Topic, cancellationToken);
-
-        if (targetTopic is null)
+        await ImportLock.WaitAsync(cancellationToken);
+        try
         {
-            var err = $"Target topic '{targetTopicId}' was not found.";
-            return new LessonImportOutcome(
-                safeSourceName, ImportStatuses.Failed, null, targetTopicId, null, null, null,
-                [err], [], err);
-        }
+            var targetTopic = await dbContext.CatalogNodes
+                .FirstOrDefaultAsync(n => n.Id == targetTopicId && n.NodeType == CatalogNodeTypes.Topic, cancellationToken);
+
+            if (targetTopic is null)
+            {
+                var err = $"Target topic '{targetTopicId}' was not found. Revision import never creates a new topic.";
+                return new LessonImportOutcome(
+                    safeSourceName, ImportStatuses.Failed, null, targetTopicId, null, null, null,
+                    [err], [], err);
+            }
 
         var validation = await ValidateV2Async(dbContext, jsonBytes, targetTopicId, cancellationToken);
         if (!validation.Valid || validation.Summary is null || validation.CanonicalJson is null)
@@ -711,7 +812,7 @@ public static class KnowledgeLibraryService
                 TopicId = targetTopicId,
                 Revision = nextRev,
                 Title = summary.Title,
-                SchemaVersion = LessonService.SupportedSchemaVersionV2,
+                SchemaVersion = summary.SchemaVersion,
                 Status = LessonStatuses.Draft,
                 IsActivePublished = false,
                 DocumentJson = validation.CanonicalJson,
@@ -721,7 +822,17 @@ public static class KnowledgeLibraryService
             };
 
             // Mark target topic active without changing its ID or legacy provenance.
+            // If content was previously deleted, re-uploading restores availability while preserving historical learner records.
             targetTopic.IsActiveLibrary = true;
+            if (!string.IsNullOrWhiteSpace(summary.TopicScope))
+            {
+                targetTopic.TopicScope = summary.TopicScope;
+            }
+            if (targetTopic.IsContentDeleted)
+            {
+                targetTopic.IsContentDeleted = false;
+                targetTopic.ContentDeletedAtUtc = null;
+            }
             targetTopic.UpdatedAtUtc = now;
 
             dbContext.Lessons.Add(lesson);
@@ -764,6 +875,11 @@ public static class KnowledgeLibraryService
                 summary.Title, null, summary.ContentHash,
                 [safeErr], validation.Warnings, safeErr);
         }
+        }
+        finally
+        {
+            ImportLock.Release();
+        }
     }
 
     private static string NormalizeSourceName(string? sourceName)
@@ -783,7 +899,9 @@ public sealed record V2LevelSummary(
     string Level,
     int SectionCount,
     int EstimatedMinutes,
-    int QuestionCount);
+    int QuestionCount,
+    int ChapterCount = 0,
+    int SubtopicCount = 0);
 
 public sealed record V2LessonValidationSummary(
     string Title,
@@ -801,7 +919,10 @@ public sealed record V2LessonValidationSummary(
     string ContentHash,
     int? CurrentRevision,
     int NextRevision,
-    bool IdenticalRevisionExists);
+    bool IdenticalRevisionExists,
+    string? TopicScope = null,
+    int ChapterCount = 0,
+    int SubtopicCount = 0);
 
 public sealed record V2LessonValidationResult(
     bool Valid,

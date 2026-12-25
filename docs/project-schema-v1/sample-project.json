@@ -1,0 +1,218 @@
+{
+  "schemaVersion": "1.0",
+  "title": "Sample Local RAG Q&A Assistant",
+  "shortDescription": "Contract verification sample demonstrating a dual-language (.NET and Python) guide-only AI Project Lab package using a zero-cost local stack.",
+  "category": "RAG Engineering",
+  "tags": ["rag", "ollama", "embeddings", "local-ai"],
+  "difficulty": "beginner",
+  "estimatedHours": 6,
+  "objectives": [
+    "Ingest plain-text synthetic documents into a local vector store.",
+    "Retrieve top-k relevant chunks and ground an LLM answer with citations.",
+    "Expose a clean HTTP API consumed by a React frontend."
+  ],
+  "requirements": {
+    "functional": [
+      "Upload synthetic markdown/text documents",
+      "Ask a natural-language question and return grounded citations"
+    ],
+    "nonFunctional": [
+      "Zero mandatory paid API keys",
+      "Runs locally on standard developer hardware"
+    ]
+  },
+  "technologies": ["Ollama", "React", "Docker", "PostgreSQL", "pgvector"],
+  "costGuide": {
+    "hasZeroCostPath": true,
+    "summary": "Runs 100% locally using Ollama and open-weight models.",
+    "tools": [
+      { "name": "Ollama", "tier": "open-source", "localAlternative": "Ollama local daemon", "notes": "Free local inference." },
+      { "name": "PostgreSQL + pgvector", "tier": "open-source", "localAlternative": "Docker container", "notes": "Zero licensing cost." }
+    ]
+  },
+  "prerequisites": {
+    "common": [
+      {
+        "id": "prereq-ai-fundamentals",
+        "title": "AI & RAG Fundamentals",
+        "concepts": [
+          {
+            "name": "Embeddings",
+            "summary": "Numeric vector representations of text meaning.",
+            "whyItMatters": "Used to measure semantic similarity between questions and chunks.",
+            "level": "Basic",
+            "essential": true
+          },
+          {
+            "name": "Chunking",
+            "summary": "Splitting large documents into retrieval-sized windows.",
+            "whyItMatters": "Controls retrieval precision and context window usage.",
+            "level": "Basic",
+            "essential": true
+          }
+        ]
+      }
+    ],
+    "dotnet": [
+      {
+        "id": "prereq-dotnet",
+        "title": "C# / .NET Essentials",
+        "concepts": [
+          {
+            "name": "ASP.NET Core Minimal APIs",
+            "summary": "Lightweight HTTP endpoint routing in .NET.",
+            "whyItMatters": "Powers the backend RAG endpoints.",
+            "level": "Intermediate",
+            "essential": true
+          }
+        ]
+      }
+    ],
+    "python": [
+      {
+        "id": "prereq-python",
+        "title": "Python Essentials",
+        "concepts": [
+          {
+            "name": "FastAPI",
+            "summary": "Typed async Python web framework.",
+            "whyItMatters": "Powers the backend RAG endpoints.",
+            "level": "Intermediate",
+            "essential": true
+          }
+        ]
+      }
+    ]
+  },
+  "implementations": {
+    "dotnet": {
+      "summary": "ASP.NET Core Web API with Microsoft.Extensions.AI, xUnit tests, and React frontend.",
+      "environmentSetup": "Install .NET 10 SDK, Node.js 20+, Docker Desktop, and Ollama.",
+      "repositoryStructure": "api/, tests/, web/",
+      "testingGuide": "Run `dotnet test` locally.",
+      "deploymentGuide": "Run locally via Docker Compose.",
+      "sourcePackageKey": "dotnet-source"
+    },
+    "python": {
+      "summary": "FastAPI backend with pytest tests and React frontend.",
+      "environmentSetup": "Install Python 3.12+, Node.js 20+, Docker Desktop, and Ollama.",
+      "repositoryStructure": "api/, tests/, web/",
+      "testingGuide": "Run `pytest` locally.",
+      "deploymentGuide": "Run locally via Docker Compose.",
+      "sourcePackageKey": "python-source"
+    }
+  },
+  "milestones": [
+    {
+      "id": "ms-overview",
+      "title": "Project Overview & Architecture",
+      "phase": "Design",
+      "scope": "common",
+      "summary": "Understand the end-to-end RAG request flow before writing code.",
+      "estimatedMinutes": 20,
+      "tasks": [
+        {
+          "id": "task-arch-diagram",
+          "title": "Review system architecture",
+          "blocks": [
+            {
+              "id": "blk-arch-md",
+              "type": "markdown",
+              "markdown": "The application separates **document ingestion** from **question answering**."
+            },
+            {
+              "id": "blk-arch-mermaid",
+              "type": "mermaid",
+              "caption": "Local RAG data flow",
+              "mermaid": "flowchart LR\n  User[\"React UI\"] --> API[\"API (.NET or Python)\"]\n  API --> DB[\"pgvector\"]\n  API --> LLM[\"Ollama\"]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ms-dotnet-api",
+      "title": "Build the .NET Minimal API",
+      "phase": "MVP",
+      "scope": "dotnet",
+      "estimatedMinutes": 45,
+      "tasks": [
+        {
+          "id": "task-dotnet-health",
+          "title": "Create health and query endpoints",
+          "blocks": [
+            {
+              "id": "blk-dn-code",
+              "type": "code",
+              "language": "csharp",
+              "fileName": "Program.cs",
+              "code": "app.MapGet(\"/health\", () => Results.Ok(new { status = \"ok\" }));"
+            },
+            {
+              "id": "blk-dn-out",
+              "type": "expectedOutput",
+              "title": "Expected JSON response",
+              "expectedOutput": "{ \"status\": \"ok\" }"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ms-python-api",
+      "title": "Build the FastAPI Service",
+      "phase": "MVP",
+      "scope": "python",
+      "estimatedMinutes": 45,
+      "tasks": [
+        {
+          "id": "task-py-health",
+          "title": "Create health and query endpoints",
+          "blocks": [
+            {
+              "id": "blk-py-code",
+              "type": "code",
+              "language": "python",
+              "fileName": "main.py",
+              "code": "from fastapi import FastAPI\napp = FastAPI()\n@app.get('/health')\ndef health(): return {'status': 'ok'}"
+            },
+            {
+              "id": "blk-py-out",
+              "type": "expectedOutput",
+              "title": "Expected JSON response",
+              "expectedOutput": "{\"status\":\"ok\"}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ms-challenge",
+      "title": "Independent Challenge",
+      "phase": "Extension",
+      "scope": "common",
+      "tasks": [
+        {
+          "id": "task-challenge-citations",
+          "title": "Add page-number citations",
+          "optional": true,
+          "blocks": [
+            {
+              "id": "blk-chal-1",
+              "type": "challenge",
+              "title": "Return source citations with line ranges",
+              "problem": "Extend the query response to include the source filename and chunk index for each citation.",
+              "requirements": ["Include `source` and `chunkIndex` fields in every citation object."],
+              "constraints": ["Do not call any paid external API."],
+              "hints": ["Store chunk metadata alongside the embedding vector."],
+              "solution": "Add a `metadata jsonb` column and project it into your response DTO."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "resources": [
+    { "key": "sample-docs", "name": "Synthetic FAQ Dataset", "description": "Safe synthetic sample documents for local ingestion.", "kind": "dataset" }
+  ]
+}

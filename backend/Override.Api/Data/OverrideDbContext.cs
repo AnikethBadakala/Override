@@ -47,6 +47,16 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
     public DbSet<LearningEngagementDaily> LearningEngagementDaily => Set<LearningEngagementDaily>();
     public DbSet<LearningHeartbeatState> LearningHeartbeatStates => Set<LearningHeartbeatState>();
 
+    // AI Project Lab (Independent Module)
+    public DbSet<ProjectCategory> ProjectCategories => Set<ProjectCategory>();
+    public DbSet<Project> Projects => Set<Project>();
+    public DbSet<ProjectRevision> ProjectRevisions => Set<ProjectRevision>();
+    public DbSet<ProjectPackage> ProjectPackages => Set<ProjectPackage>();
+    public DbSet<ProjectPackageBlob> ProjectPackageBlobs => Set<ProjectPackageBlob>();
+    public DbSet<UserProjectEnrollment> UserProjectEnrollments => Set<UserProjectEnrollment>();
+    public DbSet<UserProjectTaskProgress> UserProjectTaskProgress => Set<UserProjectTaskProgress>();
+    public DbSet<ProjectBookmark> ProjectBookmarks => Set<ProjectBookmark>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         ApplyTimestamps();
@@ -129,6 +139,7 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
             entity.Property(x => x.TagsJson).HasColumnType("jsonb");
             entity.Property(x => x.IsActiveLibrary).HasDefaultValue(false).IsRequired();
             entity.Property(x => x.IsArchived).HasDefaultValue(false).IsRequired();
+            entity.Property(x => x.IsContentDeleted).HasDefaultValue(false).IsRequired();
             entity.Property(x => x.IsLegacy).HasDefaultValue(false).IsRequired();
             entity.Property(x => x.DisplayOrder).HasDefaultValue(0).IsRequired();
 
@@ -138,6 +149,7 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
             entity.HasIndex(x => new { x.NodeType, x.IsLearnable });
             entity.HasIndex(x => new { x.NodeType, x.IsActiveLibrary, x.IsArchived });
             entity.HasIndex(x => x.CategoryId);
+            entity.HasIndex(x => x.TopicScope);
             entity.HasIndex(x => x.DisplayOrder);
             entity.HasIndex(x => x.Name);
         });
@@ -298,7 +310,7 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
             entity.HasOne(x => x.Lesson)
                 .WithMany()
                 .HasForeignKey(x => x.LessonId)
-                .OnDelete(DeleteBehavior.Restrict);
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasIndex(x => new { x.UserId, x.TopicId, x.SubmittedAtUtc });
         });
@@ -502,6 +514,172 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
                 .WithOne()
                 .HasForeignKey<LearningHeartbeatState>(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // AI Project Lab (Independent Module)
+        modelBuilder.Entity<ProjectCategory>(entity =>
+        {
+            entity.ToTable("project_categories");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Name).IsRequired();
+            entity.Property(x => x.Slug).IsRequired();
+            entity.Property(x => x.DisplayOrder).HasDefaultValue(0).IsRequired();
+            entity.Property(x => x.IsArchived).HasDefaultValue(false).IsRequired();
+            entity.HasIndex(x => x.Slug).IsUnique();
+            entity.HasIndex(x => x.DisplayOrder);
+        });
+
+        modelBuilder.Entity<Project>(entity =>
+        {
+            entity.ToTable("projects");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Title).IsRequired();
+            entity.Property(x => x.Slug).IsRequired();
+            entity.Property(x => x.ShortDescription).IsRequired();
+            entity.Property(x => x.Difficulty).HasDefaultValue(ProjectDifficulties.Beginner).IsRequired();
+            entity.Property(x => x.TagsJson).HasColumnType("jsonb");
+            entity.Property(x => x.TechnologiesJson).HasColumnType("jsonb");
+            entity.Property(x => x.HasZeroCostPath).HasDefaultValue(true).IsRequired();
+            entity.Property(x => x.DisplayOrder).HasDefaultValue(0).IsRequired();
+            entity.Property(x => x.IsArchived).HasDefaultValue(false).IsRequired();
+            entity.Property(x => x.IsContentDeleted).HasDefaultValue(false).IsRequired();
+
+            entity.HasOne(x => x.Category)
+                .WithMany(x => x.Projects)
+                .HasForeignKey(x => x.CategoryId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.CategoryId);
+            entity.HasIndex(x => x.Difficulty);
+            entity.HasIndex(x => x.Title);
+            entity.HasIndex(x => new { x.IsArchived, x.IsContentDeleted });
+        });
+
+        modelBuilder.Entity<ProjectRevision>(entity =>
+        {
+            entity.ToTable("project_revisions");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.DocumentJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(x => x.Status).HasDefaultValue(ProjectStatuses.Draft).IsRequired();
+            entity.Property(x => x.SchemaVersion).HasDefaultValue("1.0").IsRequired();
+
+            entity.HasOne(x => x.Project)
+                .WithMany(x => x.Revisions)
+                .HasForeignKey(x => x.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.PublishedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.PublishedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(x => new { x.ProjectId, x.Revision }).IsUnique();
+            entity.HasIndex(x => x.ProjectId)
+                .IsUnique()
+                .HasFilter("\"Status\" = 'Published' AND \"IsActivePublished\" = TRUE")
+                .HasDatabaseName("ix_project_revisions_single_active_published");
+            entity.HasIndex(x => x.Status);
+        });
+
+        modelBuilder.Entity<ProjectPackage>(entity =>
+        {
+            entity.ToTable("project_packages");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.PackageKind).HasDefaultValue(ProjectPackageKinds.Source).IsRequired();
+            entity.Property(x => x.FileName).IsRequired();
+            entity.Property(x => x.ContentType).IsRequired();
+            entity.Property(x => x.Sha256Checksum).IsRequired();
+
+            entity.HasOne(x => x.Project)
+                .WithMany(x => x.Packages)
+                .HasForeignKey(x => x.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.ProjectRevision)
+                .WithMany(x => x.Packages)
+                .HasForeignKey(x => x.ProjectRevisionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.UploadedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.UploadedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(x => new { x.ProjectRevisionId, x.PackageKind, x.Language });
+            entity.HasIndex(x => new { x.ProjectId, x.ResourceKey });
+        });
+
+        modelBuilder.Entity<ProjectPackageBlob>(entity =>
+        {
+            entity.ToTable("project_package_blobs");
+            entity.HasKey(x => x.PackageId);
+            entity.Property(x => x.ContentBytes).IsRequired();
+
+            entity.HasOne(x => x.Package)
+                .WithOne(x => x.Blob)
+                .HasForeignKey<ProjectPackageBlob>(x => x.PackageId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UserProjectEnrollment>(entity =>
+        {
+            entity.ToTable("user_project_enrollments");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.SelectedLanguage).HasDefaultValue(ProjectLanguages.DotNet).IsRequired();
+
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Project)
+                .WithMany()
+                .HasForeignKey(x => x.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => new { x.UserId, x.ProjectId }).IsUnique();
+            entity.HasIndex(x => new { x.ProjectId, x.SelectedLanguage });
+        });
+
+        modelBuilder.Entity<UserProjectTaskProgress>(entity =>
+        {
+            entity.ToTable("user_project_task_progress");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Language).IsRequired();
+            entity.Property(x => x.MilestoneId).IsRequired();
+            entity.Property(x => x.TaskId).IsRequired();
+
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Project)
+                .WithMany()
+                .HasForeignKey(x => x.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => new { x.UserId, x.ProjectId, x.Language, x.MilestoneId, x.TaskId }).IsUnique();
+            entity.HasIndex(x => new { x.ProjectId, x.UserId });
+        });
+
+        modelBuilder.Entity<ProjectBookmark>(entity =>
+        {
+            entity.ToTable("project_bookmarks");
+            entity.HasKey(x => x.Id);
+
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Project)
+                .WithMany()
+                .HasForeignKey(x => x.ProjectId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => new { x.UserId, x.ProjectId }).IsUnique();
+            entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
         });
     }
 }

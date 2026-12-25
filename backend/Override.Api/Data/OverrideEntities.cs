@@ -53,6 +53,13 @@ public static class ImportStatuses
     public const string Conflict = "Conflict";
 }
 
+public static class TopicScopes
+{
+    public const string Focused = "focused";
+    public const string Comprehensive = "comprehensive";
+    public const string Hybrid = "hybrid";
+}
+
 public interface IHasTimestamps
 {
     DateTimeOffset CreatedAtUtc { get; set; }
@@ -182,6 +189,11 @@ public sealed class CatalogNode : IHasTimestamps
     /// <summary>True when archived (soft-hidden from learners while preserving historical records).</summary>
     public bool IsArchived { get; set; }
 
+    /// <summary>True when authored content and revisions have been deleted while preserving topic identity and learner history.</summary>
+    public bool IsContentDeleted { get; set; }
+
+    public DateTimeOffset? ContentDeletedAtUtc { get; set; }
+
     /// <summary>True for nodes imported from legacy Master Catalog V11.</summary>
     public bool IsLegacy { get; set; }
 
@@ -197,6 +209,10 @@ public sealed class CatalogNode : IHasTimestamps
     /// <summary>Resolved owning Category (Track) node ID for fast filtering, including topics directly in a category.</summary>
     [MaxLength(32)]
     public string? CategoryId { get; set; }
+
+    /// <summary>Optional topic scope classification: focused, comprehensive, or hybrid. Never auto-assigned for existing topics.</summary>
+    [MaxLength(32)]
+    public string? TopicScope { get; set; }
 
     public ICollection<CatalogPrerequisite> Prerequisites { get; set; } = [];
     public ICollection<CatalogPrerequisite> DependentNodes { get; set; } = [];
@@ -403,8 +419,12 @@ public sealed class AssessmentAttempt
     public string TopicId { get; set; } = string.Empty;
     public CatalogNode Topic { get; set; } = null!;
 
-    public Guid LessonId { get; set; }
-    public Lesson Lesson { get; set; } = null!;
+    public Guid? LessonId { get; set; }
+    public Lesson? Lesson { get; set; }
+
+    /// <summary>Snapshot of the lesson title preserved if topic content/revisions are later deleted.</summary>
+    [MaxLength(300)]
+    public string? HistoricalLessonTitle { get; set; }
 
     [MaxLength(32)]
     public string DifficultyLevel { get; set; } = string.Empty;
@@ -478,6 +498,10 @@ public sealed class Bookmark
     /// <summary>Snapshot of the section title when bookmarked (used if a revision later removes the section).</summary>
     [MaxLength(500)]
     public string? SectionTitle { get; set; }
+
+    /// <summary>Snapshot of the hierarchy path (e.g. "Loading Strategies → Lazy Loading") when bookmarked.</summary>
+    [MaxLength(1000)]
+    public string? HierarchyPath { get; set; }
 
     /// <summary>Lesson revision active at the time the bookmark was created.</summary>
     public int? LessonRevision { get; set; }
@@ -662,6 +686,10 @@ public sealed class LessonSearchEntry
 
     [MaxLength(500)]
     public string? SectionTitle { get; set; }
+
+    /// <summary>Display hierarchy path (e.g. "Loading Strategies → Lazy Loading") for hierarchical topics.</summary>
+    [MaxLength(1000)]
+    public string? HierarchyPath { get; set; }
 
     [MaxLength(500)]
     public string TopicTitle { get; set; } = string.Empty;
