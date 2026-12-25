@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -6,13 +6,16 @@ import {
   Bookmark,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   ClipboardCheck,
   Clock,
   PanelLeft,
   Plus,
+  RotateCcw,
   StickyNote,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   ApiError,
@@ -46,7 +49,11 @@ import { TopicSearchBar } from '../../components/workspace/TopicSearchBar';
 import { HighlightedText } from '../../components/search/HighlightedText';
 import { ContentBlockRenderer } from '../../components/ContentBlockRenderer';
 import {
+  buildConceptGroups,
   collectAllNodeIds,
+  collectDefaultExpandedNodeIds,
+  computeConceptProgress,
+  findConceptForSection,
   flattenLevelSections,
   getAncestorIdsForSection,
   hasHierarchy,
@@ -54,6 +61,11 @@ import {
 import '../../components/workspace/workspace.css';
 
 const ASSESSMENT_STEP_ID = '__assessment__';
+const DEFAULT_NAV_WIDTH = 340;
+const MIN_NAV_WIDTH = 260;
+const MAX_NAV_WIDTH = 560;
+const NAV_WIDTH_STORAGE_KEY = 'override:workspace:nav-width';
+
 const LEVEL_LABELS: Record<DifficultyLevel, string> = {
   beginner: 'Beginner',
   intermediate: 'Intermediate',
@@ -64,6 +76,30 @@ const LEVEL_EXPERIENCE_LABELS: Record<DifficultyLevel, string> = {
   intermediate: '3–5 Years of Experience',
   advanced: '8+ Years of Experience',
 };
+
+function clampNavWidth(width: number): number {
+  const viewportCap =
+    typeof window !== 'undefined' ? Math.max(MIN_NAV_WIDTH, Math.floor(window.innerWidth * 0.5)) : MAX_NAV_WIDTH;
+  return Math.min(Math.min(MAX_NAV_WIDTH, viewportCap), Math.max(MIN_NAV_WIDTH, Math.round(width)));
+}
+
+function readStoredNavWidth(): number {
+  try {
+    const raw = localStorage.getItem(NAV_WIDTH_STORAGE_KEY);
+    if (!raw) return DEFAULT_NAV_WIDTH;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return clampNavWidth(parsed);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return DEFAULT_NAV_WIDTH;
+}
+
+function isMobileViewport(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth <= 640;
+}
 
 export function LearningWorkspacePage() {
   const { topicId } = useParams();
@@ -77,9 +113,15 @@ export function LearningWorkspacePage() {
 
   const [selectedLevel, setSelectedLevel] = useState<DifficultyLevel>('beginner');
   const [activeStepId, setActiveStepId] = useState<string>(ASSESSMENT_STEP_ID);
-  const [navOpen, setNavOpen] = useState(true);
+  const [navOpen, setNavOpen] = useState(() => !isMobileViewport());
+  const [navWidth, setNavWidth] = useState<number>(() => readStoredNavWidth());
+  const [isResizing, setIsResizing] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
   const [expandedNodeIds, setExpandedNodeIds] = useState<Set<string>>(new Set());
+  /** Individual subsection lists inside concept nav nodes — collapsed by default. */
+  const [expandedSectionListIds, setExpandedSectionListIds] = useState<Set<string>>(new Set());
+  /** Individual collapsible subsection cards on a concept page — expanded by default (empty set = all open). */
+  const [collapsedSubsectionIds, setCollapsedSubsectionIds] = useState<Set<string>>(new Set());
 
   // Persisted state from backend (topic, difficulty, and section bookmarks)
   const [topicBookmarks, setTopicBookmarks] = useState<BookmarkItem[]>([]);
@@ -102,8 +144,73 @@ export function LearningWorkspacePage() {
   const searchParamsRef = useRef(searchParams);
   searchParamsRef.current = searchParams;
   const readingContentRef = useRef<HTMLDivElement>(null);
+  const workspaceGridRef = useRef<HTMLDivElement>(null);
   const [scrollHitSeq, setScrollHitSeq] = useState(0);
+  const [pendingScrollSectionId, setPendingScrollSectionId] = useState<string | null>(null);
   const initialHasSectionParam = Boolean(searchParams.get('section'));
+
+  // Persist resizable nav panel width
+  useEffect(() => {
+    try {
+      localStorage.setItem(NAV_WIDTH_STORAGE_KEY, String(navWidth));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [navWidth]);
+
+  // Clamp navWidth if viewport shrinks
+  useEffect(() => {
+    const handleResize = () => {
+      setNavWidth((prev) => clampNavWidth(prev));
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const handleResizerPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = navWidth;
+    setIsResizing(true);
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const delta = moveEvent.clientX - startX;
+      setNavWidth(clampNavWidth(startWidth + delta));
+    };
+
+    const onUp = () => {
+      setIsResizing(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }, [navWidth]);
+
+  const handleResizerKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 48 : 24;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setNavWidth((prev) => clampNavWidth(prev + step));
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setNavWidth((prev) => clampNavWidth(prev - step));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setNavWidth(MIN_NAV_WIDTH);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setNavWidth(clampNavWidth(MAX_NAV_WIDTH));
+    }
+  }, []);
+
+  const handleResetLayout = useCallback(() => {
+    setNavWidth(clampNavWidth(DEFAULT_NAV_WIDTH));
+    setToastMsg('Navigation panel width reset to default.');
+  }, []);
 
   const loadLesson = useCallback(async (signal?: AbortSignal) => {
     if (!topicId) {
@@ -179,6 +286,11 @@ export function LearningWorkspacePage() {
     [currentLevelData],
   );
 
+  const conceptGroups = useMemo(
+    () => (isHierarchicalLevel ? buildConceptGroups(currentLevelData) : []),
+    [isHierarchicalLevel, currentLevelData],
+  );
+
   const allHierarchyNodeIds = useMemo(
     () => collectAllNodeIds(currentLevelData?.chapters),
     [currentLevelData?.chapters],
@@ -188,8 +300,9 @@ export function LearningWorkspacePage() {
     ? `override:nav:${lessonResponse.topicId}:${selectedLevel}`
     : null;
 
-  // Restore expanded/collapsed hierarchy state per topic + difficulty level
+  // Restore expanded/collapsed hierarchy chapter state per topic + difficulty level
   useEffect(() => {
+    setExpandedSectionListIds(new Set());
     if (!isHierarchicalLevel || !navStorageKey) {
       setExpandedNodeIds(new Set());
       return;
@@ -206,12 +319,13 @@ export function LearningWorkspacePage() {
     } catch {
       // Ignore storage errors
     }
-    // Default: expand first chapter so learners see immediate structure without overcrowding
-    const firstChapterId = currentLevelData?.chapters?.[0]?.id;
-    setExpandedNodeIds(firstChapterId ? new Set([firstChapterId]) : new Set());
+    // Default: expand chapters/containers so chapters & concepts are prominently visible,
+    // while individual learning subsections inside concepts remain collapsed by default.
+    const defaultIds = collectDefaultExpandedNodeIds(currentLevelData?.chapters);
+    setExpandedNodeIds(new Set(defaultIds));
   }, [isHierarchicalLevel, navStorageKey, currentLevelData?.chapters]);
 
-  // Persist expanded/collapsed state
+  // Persist expanded/collapsed chapter state
   useEffect(() => {
     if (!isHierarchicalLevel || !navStorageKey) return;
     try {
@@ -221,7 +335,7 @@ export function LearningWorkspacePage() {
     }
   }, [isHierarchicalLevel, navStorageKey, expandedNodeIds]);
 
-  // Automatically expand ancestors of the currently active section
+  // Automatically expand ancestor chapter nodes of the currently active section
   useEffect(() => {
     if (!isHierarchicalLevel || !currentLevelData || !activeStepId || activeStepId === ASSESSMENT_STEP_ID) return;
     const ancestors = getAncestorIdsForSection(currentLevelData, activeStepId);
@@ -268,6 +382,9 @@ export function LearningWorkspacePage() {
           const requestedSection = searchParams.get('section');
           if (requestedSection && validIds.has(requestedSection)) {
             setActiveStepId(requestedSection);
+            if (hasHierarchy(currentLevelData)) {
+              setPendingScrollSectionId(requestedSection);
+            }
           } else if (prog.lastVisitedSectionId && validIds.has(prog.lastVisitedSectionId)) {
             setActiveStepId(prog.lastVisitedSectionId);
           } else {
@@ -308,12 +425,72 @@ export function LearningWorkspacePage() {
     ];
   }, [currentLevelData, flattenedSections]);
 
+  const orderedConceptIds = useMemo(() => {
+    if (!isHierarchicalLevel || !currentLevelData) return [];
+    return [
+      ...conceptGroups.map((g) => g.id),
+      ...(currentLevelData.assessment ? [ASSESSMENT_STEP_ID] : []),
+    ];
+  }, [isHierarchicalLevel, currentLevelData, conceptGroups]);
+
   const activeStepIndex = orderedStepIds.indexOf(activeStepId);
   const activeSectionEntry = useMemo(
     () => flattenedSections.find((s) => s.section.id === activeStepId) ?? null,
     [flattenedSections, activeStepId],
   );
   const activeSection = activeSectionEntry?.section ?? null;
+
+  const activeConcept = useMemo(() => {
+    if (!isHierarchicalLevel || activeStepId === ASSESSMENT_STEP_ID) return null;
+    return findConceptForSection(conceptGroups, activeStepId) ?? conceptGroups[0] ?? null;
+  }, [isHierarchicalLevel, activeStepId, conceptGroups]);
+
+  const activeConceptId =
+    activeStepId === ASSESSMENT_STEP_ID ? ASSESSMENT_STEP_ID : (activeConcept?.id ?? '');
+  const activeConceptIndex = orderedConceptIds.indexOf(activeConceptId);
+
+  const activeConceptProgress = useMemo(
+    () => (activeConcept ? computeConceptProgress(activeConcept, completedIds) : null),
+    [activeConcept, completedIds],
+  );
+
+  // Reset collapsed subsections whenever switching to a different concept so all subsections start expanded
+  const prevConceptIdRef = useRef<string>('');
+  useEffect(() => {
+    if (!isHierarchicalLevel) return;
+    if (activeConceptId && activeConceptId !== prevConceptIdRef.current) {
+      prevConceptIdRef.current = activeConceptId;
+      setCollapsedSubsectionIds(new Set());
+    }
+  }, [isHierarchicalLevel, activeConceptId]);
+
+  // Ensure a targeted section (from bookmark, search, jump link, or direct URL) is expanded and scrolled into view
+  useEffect(() => {
+    if (!isHierarchicalLevel || !pendingScrollSectionId || !activeConcept) return;
+    if (!activeConcept.sections.some((s) => s.id === pendingScrollSectionId)) return;
+
+    setCollapsedSubsectionIds((prev) => {
+      if (!prev.has(pendingScrollSectionId)) return prev;
+      const next = new Set(prev);
+      next.delete(pendingScrollSectionId);
+      return next;
+    });
+
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`sec-${pendingScrollSectionId}`);
+      if (el) {
+        const firstHit = highlightQuery ? el.querySelector('mark.search-highlight') : null;
+        if (firstHit instanceof HTMLElement) {
+          firstHit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+      setPendingScrollSectionId(null);
+    }, 100);
+
+    return () => window.clearTimeout(timer);
+  }, [isHierarchicalLevel, pendingScrollSectionId, activeConcept, highlightQuery]);
 
   const completionPct = useMemo(() => {
     const validIds = new Set(flattenedSections.map((s) => s.section.id));
@@ -410,8 +587,11 @@ export function LearningWorkspacePage() {
   );
 
   const selectStepWithUrl = useCallback(
-    (stepId: string) => {
+    (stepId: string, shouldScroll = false) => {
       setActiveStepId(stepId);
+      if (shouldScroll && stepId !== ASSESSMENT_STEP_ID) {
+        setPendingScrollSectionId(stepId);
+      }
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         next.set('level', selectedLevel);
@@ -422,9 +602,55 @@ export function LearningWorkspacePage() {
         }
         return next;
       }, { replace: true });
+      if (isMobileViewport()) {
+        setNavOpen(false);
+      }
     },
     [selectedLevel, setSearchParams],
   );
+
+  const selectConceptWithUrl = useCallback(
+    (conceptId: string) => {
+      if (conceptId === ASSESSMENT_STEP_ID) {
+        selectStepWithUrl(ASSESSMENT_STEP_ID, false);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      const group = conceptGroups.find((g) => g.id === conceptId);
+      const firstSectionId = group?.sections[0]?.id;
+      if (!firstSectionId) return;
+      selectStepWithUrl(firstSectionId, false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [conceptGroups, selectStepWithUrl],
+  );
+
+  const handleToggleSubsection = useCallback((sectionId: string) => {
+    setCollapsedSubsectionIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(sectionId)) next.delete(sectionId);
+      else next.add(sectionId);
+      return next;
+    });
+  }, []);
+
+  const handleExpandAllSubsections = useCallback(() => {
+    if (!activeConcept) return;
+    setCollapsedSubsectionIds((prev) => {
+      const next = new Set(prev);
+      for (const sec of activeConcept.sections) next.delete(sec.id);
+      return next;
+    });
+  }, [activeConcept]);
+
+  const handleCollapseAllSubsections = useCallback(() => {
+    if (!activeConcept) return;
+    setCollapsedSubsectionIds((prev) => {
+      const next = new Set(prev);
+      for (const sec of activeConcept.sections) next.add(sec.id);
+      return next;
+    });
+  }, [activeConcept]);
 
   const handleNavigateSearchMatch = useCallback(
     (match: TopicSectionSearchMatch, query: string) => {
@@ -436,6 +662,7 @@ export function LearningWorkspacePage() {
       }
       setSelectedLevel(match.difficultyLevel);
       setActiveStepId(match.sectionId);
+      setPendingScrollSectionId(match.sectionId);
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -451,6 +678,9 @@ export function LearningWorkspacePage() {
         { replace: true },
       );
       setScrollHitSeq((n) => n + 1);
+      if (isMobileViewport()) {
+        setNavOpen(false);
+      }
     },
     [lessonResponse, setSearchParams],
   );
@@ -468,17 +698,20 @@ export function LearningWorkspacePage() {
 
   // Scroll to the first highlighted search match after direct navigation or refresh.
   useEffect(() => {
-    if (!highlightQuery || !activeSection) return;
+    if (!highlightQuery || (!activeSection && !activeConcept)) return;
     const timer = window.setTimeout(() => {
-      const container = readingContentRef.current;
-      if (!container) return;
-      const firstHit = container.querySelector('mark.search-highlight');
+      const targetContainer =
+        isHierarchicalLevel && activeStepId
+          ? (document.getElementById(`sec-${activeStepId}`) ?? readingContentRef.current)
+          : readingContentRef.current;
+      if (!targetContainer) return;
+      const firstHit = targetContainer.querySelector('mark.search-highlight');
       if (firstHit instanceof HTMLElement) {
         firstHit.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
-    }, 120);
+    }, 160);
     return () => window.clearTimeout(timer);
-  }, [highlightQuery, activeSection, scrollHitSeq]);
+  }, [highlightQuery, activeSection, activeConcept, activeStepId, isHierarchicalLevel, scrollHitSeq]);
 
   const topicLevelBookmark = useMemo(
     () => topicBookmarks.find((b) => (b.bookmarkType ?? 'topic') === 'topic'),
@@ -547,7 +780,11 @@ export function LearningWorkspacePage() {
     }
   };
 
-  const handleToggleSectionBookmark = async (sectionId: string, sectionTitle: string) => {
+  const handleToggleSectionBookmark = async (
+    sectionId: string,
+    sectionTitle: string,
+    hierarchyPathOverride?: string | null,
+  ) => {
     if (!lessonResponse || bookmarkBusy) return;
     setBookmarkBusy(true);
     const existing = getSectionBookmark(sectionId);
@@ -563,7 +800,7 @@ export function LearningWorkspacePage() {
           difficultyLevel: selectedLevel,
           sectionId,
           sectionTitle,
-          hierarchyPath: activeSectionEntry?.hierarchyPath ?? null,
+          hierarchyPath: hierarchyPathOverride ?? activeSectionEntry?.hierarchyPath ?? null,
           lessonRevision: lessonResponse.revision,
         });
         setTopicBookmarks((prev) => [...prev.filter((b) => b.id !== created.id), created]);
@@ -640,7 +877,14 @@ export function LearningWorkspacePage() {
   const goStep = (delta: number) => {
     const nextIdx = activeStepIndex + delta;
     if (nextIdx >= 0 && nextIdx < orderedStepIds.length) {
-      setActiveStepId(orderedStepIds[nextIdx]);
+      selectStepWithUrl(orderedStepIds[nextIdx], false);
+    }
+  };
+
+  const goConcept = (delta: number) => {
+    const nextIdx = activeConceptIndex + delta;
+    if (nextIdx >= 0 && nextIdx < orderedConceptIds.length) {
+      selectConceptWithUrl(orderedConceptIds[nextIdx]);
     }
   };
 
@@ -697,6 +941,32 @@ export function LearningWorkspacePage() {
       </div>
     );
   }
+
+  const gridStyle: CSSProperties | undefined = navOpen
+    ? ({ '--workspace-nav-width': `${navWidth}px` } as CSSProperties)
+    : undefined;
+
+  const isAssessmentActive = activeStepId === ASSESSMENT_STEP_ID && Boolean(currentLevelData.assessment);
+  const allActiveSubsectionsExpanded =
+    Boolean(activeConcept) &&
+    activeConcept!.sections.every((sec) => !collapsedSubsectionIds.has(sec.id));
+  const allActiveSubsectionsCollapsed =
+    Boolean(activeConcept) &&
+    activeConcept!.sections.every((sec) => collapsedSubsectionIds.has(sec.id));
+
+  const prevConceptId = activeConceptIndex > 0 ? orderedConceptIds[activeConceptIndex - 1] : null;
+  const nextConceptId =
+    activeConceptIndex >= 0 && activeConceptIndex < orderedConceptIds.length - 1
+      ? orderedConceptIds[activeConceptIndex + 1]
+      : null;
+  const prevConceptTitle =
+    prevConceptId === ASSESSMENT_STEP_ID
+      ? 'Final Assessment'
+      : conceptGroups.find((g) => g.id === prevConceptId)?.title ?? null;
+  const nextConceptTitle =
+    nextConceptId === ASSESSMENT_STEP_ID
+      ? 'Final Assessment'
+      : conceptGroups.find((g) => g.id === nextConceptId)?.title ?? null;
 
   return (
     <div className="workspace-page">
@@ -773,8 +1043,9 @@ export function LearningWorkspacePage() {
             type="button"
             className="btn btn-secondary btn-icon"
             onClick={() => setNavOpen((v) => !v)}
-            aria-label={navOpen ? 'Hide section navigation' : 'Show section navigation'}
-            title={navOpen ? 'Hide sections' : 'Show sections'}
+            aria-label={navOpen ? 'Hide navigation panel' : 'Show navigation panel'}
+            aria-expanded={navOpen}
+            title={navOpen ? 'Hide navigation' : 'Show navigation'}
           >
             <PanelLeft size={17} />
           </button>
@@ -937,81 +1208,143 @@ export function LearningWorkspacePage() {
         </section>
       ) : null}
 
-      <div className={`workspace-grid ${navOpen ? '' : 'nav-collapsed'}`}>
+      <div
+        ref={workspaceGridRef}
+        className={`workspace-grid ${navOpen ? '' : 'nav-collapsed'} ${isResizing ? 'is-resizing' : ''}`}
+        style={gridStyle}
+      >
         {navOpen ? (
-          <aside className="section-nav-panel card-surface">
-            <div className="section-nav-top">
-              <span>Sections</span>
-              <span>{completionPct}%</span>
-            </div>
-            <ProgressBar value={completionPct} tone="lavender" size="sm" label="Section progress" />
-            {isHierarchicalLevel ? (
-              <HierarchyNavTree
-                directSections={currentLevelData.sections}
-                chapters={currentLevelData.chapters}
-                activeStepId={activeStepId}
-                completedIds={completedIds}
-                expandedIds={expandedNodeIds}
-                onToggleNode={(nodeId) => {
-                  setExpandedNodeIds((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(nodeId)) next.delete(nodeId);
-                    else next.add(nodeId);
-                    return next;
-                  });
-                }}
-                onSelectSection={selectStepWithUrl}
-                onExpandAll={() => setExpandedNodeIds(new Set(allHierarchyNodeIds))}
-                onCollapseAll={() => setExpandedNodeIds(new Set())}
-                showAssessment={Boolean(currentLevelData.assessment)}
-                assessmentStepId={ASSESSMENT_STEP_ID}
-                assessmentPassed={passedLevels.has(selectedLevel)}
-              />
-            ) : (
-              <nav className="section-nav" aria-label="Lesson sections">
-                {flattenedSections.map(({ section }, idx) => {
-                  const isActive = activeStepId === section.id;
-                  const isDone = completedIds.has(section.id);
-                  return (
-                    <button
-                      key={section.id}
-                      type="button"
-                      className={`section-nav-item ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}`}
-                      onClick={() => selectStepWithUrl(section.id)}
-                      aria-current={isActive ? 'step' : undefined}
-                    >
-                      <span className="section-nav-index">
-                        {isDone ? <CheckCircle2 size={14} /> : idx + 1}
-                      </span>
-                      <span className="section-nav-label">{section.title}</span>
-                    </button>
-                  );
-                })}
-
-                {currentLevelData.assessment ? (
+          <>
+            <div
+              className="nav-backdrop"
+              aria-hidden="true"
+              onClick={() => setNavOpen(false)}
+            />
+            <aside className="section-nav-panel card-surface" aria-label={isHierarchicalLevel ? 'Chapters and concepts' : 'Lesson sections'}>
+              <div className="section-nav-top">
+                <span>{isHierarchicalLevel ? 'Chapters & Concepts' : 'Sections'}</span>
+                <div className="section-nav-top-actions">
+                  <span className="tabular-nums">{completionPct}%</span>
                   <button
                     type="button"
-                    className={`section-nav-item assessment-step ${
-                      activeStepId === ASSESSMENT_STEP_ID ? 'active' : ''
-                    } ${passedLevels.has(selectedLevel) ? 'done' : ''}`}
-                    onClick={() => selectStepWithUrl(ASSESSMENT_STEP_ID)}
-                    aria-current={activeStepId === ASSESSMENT_STEP_ID ? 'step' : undefined}
+                    className="nav-reset-btn"
+                    onClick={handleResetLayout}
+                    title="Reset navigation panel width to default"
                   >
-                    <span className="section-nav-index">
-                      {passedLevels.has(selectedLevel) ? <CheckCircle2 size={14} /> : <ClipboardCheck size={14} />}
-                    </span>
-                    <span className="section-nav-label">Assessment</span>
+                    <RotateCcw size={11} />
+                    Reset Layout
                   </button>
-                ) : null}
-              </nav>
-            )}
-          </aside>
+                  <button
+                    type="button"
+                    className="nav-mobile-close"
+                    onClick={() => setNavOpen(false)}
+                    aria-label="Close navigation drawer"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              </div>
+              <ProgressBar value={completionPct} tone="lavender" size="sm" label="Overall level progress" />
+              {isHierarchicalLevel ? (
+                <HierarchyNavTree
+                  directSections={currentLevelData.sections}
+                  chapters={currentLevelData.chapters}
+                  activeConceptId={activeConceptId}
+                  activeSectionId={activeStepId}
+                  completedIds={completedIds}
+                  expandedIds={expandedNodeIds}
+                  expandedSectionListIds={expandedSectionListIds}
+                  onToggleNode={(nodeId) => {
+                    setExpandedNodeIds((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(nodeId)) next.delete(nodeId);
+                      else next.add(nodeId);
+                      return next;
+                    });
+                  }}
+                  onToggleSectionList={(conceptId) => {
+                    setExpandedSectionListIds((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(conceptId)) next.delete(conceptId);
+                      else next.add(conceptId);
+                      return next;
+                    });
+                  }}
+                  onSelectConcept={selectConceptWithUrl}
+                  onSelectSection={(sectionId) => {
+                    selectStepWithUrl(sectionId, true);
+                  }}
+                  onExpandAll={() => setExpandedNodeIds(new Set(allHierarchyNodeIds))}
+                  onCollapseAll={() => {
+                    setExpandedNodeIds(new Set());
+                    setExpandedSectionListIds(new Set());
+                  }}
+                  showAssessment={Boolean(currentLevelData.assessment)}
+                  assessmentStepId={ASSESSMENT_STEP_ID}
+                  assessmentPassed={passedLevels.has(selectedLevel)}
+                />
+              ) : (
+                <nav className="section-nav" aria-label="Lesson sections">
+                  {flattenedSections.map(({ section }, idx) => {
+                    const isActive = activeStepId === section.id;
+                    const isDone = completedIds.has(section.id);
+                    return (
+                      <button
+                        key={section.id}
+                        type="button"
+                        className={`section-nav-item ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}`}
+                        onClick={() => selectStepWithUrl(section.id)}
+                        aria-current={isActive ? 'step' : undefined}
+                      >
+                        <span className="section-nav-index">
+                          {isDone ? <CheckCircle2 size={14} /> : idx + 1}
+                        </span>
+                        <span className="section-nav-label">{section.title}</span>
+                      </button>
+                    );
+                  })}
+
+                  {currentLevelData.assessment ? (
+                    <button
+                      type="button"
+                      className={`section-nav-item assessment-step ${
+                        activeStepId === ASSESSMENT_STEP_ID ? 'active' : ''
+                      } ${passedLevels.has(selectedLevel) ? 'done' : ''}`}
+                      onClick={() => selectStepWithUrl(ASSESSMENT_STEP_ID)}
+                      aria-current={activeStepId === ASSESSMENT_STEP_ID ? 'step' : undefined}
+                    >
+                      <span className="section-nav-index">
+                        {passedLevels.has(selectedLevel) ? <CheckCircle2 size={14} /> : <ClipboardCheck size={14} />}
+                      </span>
+                      <span className="section-nav-label">Assessment</span>
+                    </button>
+                  ) : null}
+                </nav>
+              )}
+            </aside>
+
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize navigation panel"
+              aria-valuemin={MIN_NAV_WIDTH}
+              aria-valuemax={MAX_NAV_WIDTH}
+              aria-valuenow={navWidth}
+              tabIndex={0}
+              className="workspace-resizer"
+              onPointerDown={handleResizerPointerDown}
+              onKeyDown={handleResizerKeyDown}
+              title="Drag to resize navigation panel (or use Left/Right arrow keys)"
+            >
+              <span className="workspace-resizer-bar" aria-hidden="true" />
+            </div>
+          </>
         ) : null}
 
         <div className="reading-column">
           <article className="reading-card card-surface">
             <div className="reading-inner" ref={readingContentRef}>
-              {activeStepId === ASSESSMENT_STEP_ID && currentLevelData.assessment ? (
+              {isAssessmentActive && currentLevelData.assessment ? (
                 <AssessmentPanel
                   assessment={currentLevelData.assessment}
                   levelLabel={LEVEL_LABELS[selectedLevel]}
@@ -1022,6 +1355,182 @@ export function LearningWorkspacePage() {
                   alreadyPassed={passedLevels.has(selectedLevel)}
                   onResult={handleAssessmentResult}
                 />
+              ) : isHierarchicalLevel && activeConcept ? (
+                <>
+                  <div className="concept-header">
+                    <div className="concept-header-top">
+                      <div className="concept-header-info">
+                        {activeConcept.hierarchyPath ? (
+                          <div className="hierarchy-reading-path" aria-label="Concept hierarchy path">
+                            {activeConcept.hierarchyPath}
+                          </div>
+                        ) : null}
+                        <div className="concept-header-meta">
+                          <span className="badge badge-neutral">
+                            Concept {Math.max(1, activeConceptIndex + 1)} of {conceptGroups.length}
+                          </span>
+                          <span className="badge badge-lavender">
+                            {activeConcept.sections.length} section{activeConcept.sections.length === 1 ? '' : 's'}
+                          </span>
+                          {highlightQuery ? (
+                            <button
+                              type="button"
+                              className="badge badge-amber search-match-pill"
+                              onClick={handleDismissSearchHighlight}
+                              title="Clear search highlight"
+                              style={{ border: 'none', cursor: 'pointer' }}
+                            >
+                              Highlight: “{highlightQuery}” ×
+                            </button>
+                          ) : null}
+                        </div>
+                        <h2 className="concept-title">{activeConcept.title}</h2>
+                        {activeConcept.description ? (
+                          <p className="concept-description">{activeConcept.description}</p>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="concept-toolbar">
+                      {activeConceptProgress ? (
+                        <div className="concept-progress-box">
+                          <div className="concept-progress-label">
+                            <span>Concept Progress</span>
+                            <span className="tabular-nums">
+                              {activeConceptProgress.completed} / {activeConceptProgress.total} ({activeConceptProgress.percent}%)
+                            </span>
+                          </div>
+                          <ProgressBar
+                            value={activeConceptProgress.percent}
+                            tone={activeConceptProgress.percent === 100 ? 'mint' : 'lavender'}
+                            size="sm"
+                            label="Concept completion progress"
+                          />
+                        </div>
+                      ) : null}
+
+                      <div className="concept-collapse-controls">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={allActiveSubsectionsExpanded}
+                          onClick={handleExpandAllSubsections}
+                        >
+                          Expand All
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={allActiveSubsectionsCollapsed}
+                          onClick={handleCollapseAllSubsections}
+                        >
+                          Collapse All
+                        </button>
+                      </div>
+                    </div>
+
+                    {activeConcept.sections.length > 1 ? (
+                      <nav className="concept-jump-strip" aria-label="Jump to subsection">
+                        <span className="concept-jump-label">Jump to:</span>
+                        {activeConcept.sections.map((sec) => {
+                          const isDone = completedIds.has(sec.id);
+                          const isCurrent = activeStepId === sec.id;
+                          return (
+                            <button
+                              key={sec.id}
+                              type="button"
+                              className={`concept-jump-pill ${isCurrent ? 'active' : ''} ${isDone ? 'done' : ''}`}
+                              onClick={() => selectStepWithUrl(sec.id, true)}
+                            >
+                              {isDone ? <CheckCircle2 size={12} /> : null}
+                              <span>{sec.title}</span>
+                            </button>
+                          );
+                        })}
+                      </nav>
+                    ) : null}
+                  </div>
+
+                  <p className="stat-subtext" style={{ margin: '-0.35rem 0 0' }}>
+                    Active learning time is estimated while this tab is visible and active (paused when hidden or idle). No keystrokes are recorded.
+                  </p>
+
+                  <div className="concept-sections-stack">
+                    {activeConcept.sections.map((sec, sIdx) => {
+                      const isExpanded = !collapsedSubsectionIds.has(sec.id);
+                      const isDone = completedIds.has(sec.id);
+                      const isBookmarked = Boolean(getSectionBookmark(sec.id));
+                      const isTargeted = activeStepId === sec.id && (Boolean(highlightQuery) || pendingScrollSectionId === sec.id);
+
+                      return (
+                        <section
+                          key={sec.id}
+                          id={`sec-${sec.id}`}
+                          className={`concept-subsection-card ${isExpanded ? 'is-open' : ''} ${isTargeted ? 'is-highlighted' : ''}`}
+                        >
+                          <div className="concept-subsection-header">
+                            <button
+                              type="button"
+                              className="concept-subsection-toggle"
+                              onClick={() => handleToggleSubsection(sec.id)}
+                              aria-expanded={isExpanded}
+                            >
+                              <span className="concept-subsection-chevron" aria-hidden="true">
+                                {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                              </span>
+                              <span className={`concept-subsection-status ${isDone ? 'done' : ''}`} aria-hidden="true">
+                                {isDone ? <CheckCircle2 size={13} /> : sIdx + 1}
+                              </span>
+                              <h3 className="concept-subsection-heading">
+                                <HighlightedText text={sec.title} query={highlightQuery} />
+                              </h3>
+                            </button>
+
+                            <div className="concept-subsection-actions">
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${isBookmarked ? 'btn-primary' : 'btn-secondary'}`}
+                                disabled={bookmarkBusy}
+                                onClick={() =>
+                                  void handleToggleSectionBookmark(
+                                    sec.id,
+                                    sec.title,
+                                    activeConcept.hierarchyPath,
+                                  )
+                                }
+                                aria-label={isBookmarked ? `Remove bookmark for ${sec.title}` : `Bookmark ${sec.title}`}
+                              >
+                                <Bookmark size={13} fill={isBookmarked ? 'currentColor' : 'none'} />
+                                {isBookmarked ? 'Saved' : 'Save'}
+                              </button>
+
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${isDone ? 'btn-primary' : 'btn-secondary'}`}
+                                onClick={() => void toggleSectionDone(sec.id)}
+                              >
+                                <CheckCircle2 size={13} />
+                                {isDone ? 'Completed' : 'Mark complete'}
+                              </button>
+                            </div>
+                          </div>
+
+                          {isExpanded ? (
+                            <div className="concept-subsection-body">
+                              {sec.blocks.map((block) => (
+                                <ContentBlockRenderer
+                                  key={block.id}
+                                  block={block}
+                                  highlightQuery={highlightQuery}
+                                />
+                              ))}
+                            </div>
+                          ) : null}
+                        </section>
+                      );
+                    })}
+                  </div>
+                </>
               ) : activeSection ? (
                 <>
                   <div className="reading-section-header">
@@ -1088,34 +1597,64 @@ export function LearningWorkspacePage() {
                 </>
               ) : null}
 
-              <footer className="step-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={activeStepIndex <= 0}
-                  onClick={() => goStep(-1)}
-                >
-                  <ArrowLeft size={15} /> Previous
-                </button>
+              {isHierarchicalLevel ? (
+                <footer className="step-footer">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={activeConceptIndex <= 0}
+                    onClick={() => goConcept(-1)}
+                    title={prevConceptTitle ?? undefined}
+                  >
+                    <ArrowLeft size={15} /> Previous Concept
+                  </button>
 
-                <span className="stat-subtext">
-                  Step {Math.max(1, activeStepIndex + 1)} of {Math.max(1, orderedStepIds.length)}
-                </span>
+                  <span className="stat-subtext">
+                    {isAssessmentActive
+                      ? `Final Assessment (${orderedConceptIds.length} of ${orderedConceptIds.length})`
+                      : `Concept ${Math.max(1, activeConceptIndex + 1)} of ${Math.max(1, conceptGroups.length)}`}
+                  </span>
 
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={activeStepIndex >= orderedStepIds.length - 1}
-                  onClick={() => goStep(1)}
-                >
-                  Next <ArrowRight size={15} />
-                </button>
-              </footer>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={activeConceptIndex < 0 || activeConceptIndex >= orderedConceptIds.length - 1}
+                    onClick={() => goConcept(1)}
+                    title={nextConceptTitle ?? undefined}
+                  >
+                    {nextConceptId === ASSESSMENT_STEP_ID ? 'Final Assessment' : 'Next Concept'} <ArrowRight size={15} />
+                  </button>
+                </footer>
+              ) : (
+                <footer className="step-footer">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={activeStepIndex <= 0}
+                    onClick={() => goStep(-1)}
+                  >
+                    <ArrowLeft size={15} /> Previous
+                  </button>
+
+                  <span className="stat-subtext">
+                    Step {Math.max(1, activeStepIndex + 1)} of {Math.max(1, orderedStepIds.length)}
+                  </span>
+
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={activeStepIndex >= orderedStepIds.length - 1}
+                    onClick={() => goStep(1)}
+                  >
+                    Next <ArrowRight size={15} />
+                  </button>
+                </footer>
+              )}
 
               {lesson.sources.length > 0 ? (
                 <details
                   className="card-surface"
-                  style={{ marginTop: '1.25rem', padding: '0.85rem 1rem', borderRadius: 'var(--radius-md)' }}
+                  style={{ marginTop: '0.5rem', padding: '0.85rem 1rem', borderRadius: 'var(--radius-md)' }}
                 >
                   <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.92rem' }}>
                     References &amp; Sources ({lesson.sources.length})

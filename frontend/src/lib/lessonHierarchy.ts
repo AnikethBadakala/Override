@@ -13,6 +13,21 @@ export interface NodeProgressMetrics {
   percent: number;
 }
 
+export interface ConceptGroup {
+  id: string;
+  title: string;
+  description?: string | null;
+  sections: LessonSection[];
+  ancestorIds: string[];
+  ancestorTitles: string[];
+  chapterId: string | null;
+  chapterTitle: string | null;
+  hierarchyPath: string | null;
+  depth: number;
+  isDirect?: boolean;
+}
+
+export const DIRECT_CONCEPT_ID = '__direct_overview__';
 export const HIERARCHY_SEPARATOR = ' → ';
 
 export function hasHierarchy(level: LessonLevel | null | undefined): boolean {
@@ -133,4 +148,115 @@ export function countHierarchyStats(level: LessonLevel | null | undefined): {
   for (const ch of level.chapters ?? []) walkSubs(ch);
   const sections = flattenLevelSections(level).length;
   return { chapters, subtopics, sections };
+}
+
+/**
+ * Builds an ordered list of concept-level reading groups for a hierarchical (V2.1) level.
+ * Each hierarchy node that owns direct learning sections becomes one concept page displaying
+ * all of its sections together in their original imported order.
+ */
+export function buildConceptGroups(level: LessonLevel | null | undefined): ConceptGroup[] {
+  if (!level) return [];
+  const groups: ConceptGroup[] = [];
+
+  if (level.sections && level.sections.length > 0) {
+    groups.push({
+      id: DIRECT_CONCEPT_ID,
+      title: 'Overview',
+      description: null,
+      sections: level.sections,
+      ancestorIds: [],
+      ancestorTitles: [],
+      chapterId: null,
+      chapterTitle: null,
+      hierarchyPath: null,
+      depth: 0,
+      isDirect: true,
+    });
+  }
+
+  const visit = (
+    node: LessonHierarchyNode,
+    parentIds: string[],
+    parentTitles: string[],
+    chapterId: string,
+    chapterTitle: string,
+    depth: number,
+  ) => {
+    const currentIds = [...parentIds, node.id];
+    const currentTitles = [...parentTitles, node.title];
+
+    if (node.sections && node.sections.length > 0) {
+      groups.push({
+        id: node.id,
+        title: node.title,
+        description: node.description ?? null,
+        sections: node.sections,
+        ancestorIds: parentIds,
+        ancestorTitles: parentTitles,
+        chapterId,
+        chapterTitle,
+        hierarchyPath: currentTitles.join(HIERARCHY_SEPARATOR),
+        depth,
+      });
+    }
+
+    for (const sub of node.subtopics ?? []) {
+      visit(sub, currentIds, currentTitles, chapterId, chapterTitle, depth + 1);
+    }
+  };
+
+  for (const chapter of level.chapters ?? []) {
+    visit(chapter, [], [], chapter.id, chapter.title, 0);
+  }
+
+  return groups;
+}
+
+export function findConceptForSection(
+  groups: ConceptGroup[],
+  sectionId: string,
+): ConceptGroup | null {
+  for (const group of groups) {
+    if (group.sections.some((sec) => sec.id === sectionId)) {
+      return group;
+    }
+  }
+  return null;
+}
+
+export function computeConceptProgress(
+  concept: ConceptGroup,
+  completedIds: Set<string>,
+): NodeProgressMetrics {
+  const leafIds = new Set(concept.sections.map((s) => s.id));
+  const total = leafIds.size;
+  let completed = 0;
+  for (const id of leafIds) {
+    if (completedIds.has(id)) completed += 1;
+  }
+  const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+  return { completed, total, percent };
+}
+
+/**
+ * Returns IDs of chapter / parent container nodes that have child subtopics,
+ * used as default expanded IDs so chapters & concepts are visible while
+ * individual learning subsections inside concepts stay collapsed by default.
+ */
+export function collectDefaultExpandedNodeIds(
+  chapters: LessonHierarchyNode[] | undefined,
+): string[] {
+  if (!chapters || chapters.length === 0) return [];
+  const ids: string[] = [];
+  const visit = (node: LessonHierarchyNode) => {
+    if (node.subtopics && node.subtopics.length > 0) {
+      ids.push(node.id);
+      for (const sub of node.subtopics) {
+        visit(sub);
+      }
+    }
+  };
+  for (const ch of chapters) visit(ch);
+  return ids;
 }

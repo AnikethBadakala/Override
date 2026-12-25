@@ -550,24 +550,27 @@ public static class KnowledgeLibraryService
         await ImportLock.WaitAsync(cancellationToken);
         try
         {
-            // Retry/concurrency idempotency: always prevent creating a duplicate topic with the exact same V2.0 content hash.
-            var identicalLesson = await dbContext.Lessons
-                .AsNoTracking()
-                .FirstOrDefaultAsync(l => l.ContentHash == summary.ContentHash && (l.SchemaVersion == "2.0" || l.SchemaVersion == "2.1"), cancellationToken);
-
-            if (identicalLesson is not null)
+            // Retry/concurrency idempotency: prevent creating a duplicate topic with the exact same V2.0/V2.1 content hash unless explicitly confirmed.
+            if (!confirmDuplicate)
             {
-                await LessonService.RecordLessonHistoryAsync(
-                    dbContext, safeSourceName, summary.ContentHash, importedByUserId,
-                    ImportStatuses.NoOp, 1, 0,
-                    new { mode = "create-v2", note = "Identical V2.0 content already imported.", topicId = identicalLesson.TopicId, lessonId = identicalLesson.Id },
-                    startedAt, cancellationToken);
+                var identicalLesson = await dbContext.Lessons
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(l => l.ContentHash == summary.ContentHash && (l.SchemaVersion == "2.0" || l.SchemaVersion == "2.1"), cancellationToken);
 
-                return new LessonImportOutcome(
-                    safeSourceName, ImportStatuses.NoOp, identicalLesson.Id, identicalLesson.TopicId,
-                    identicalLesson.Title, identicalLesson.Revision, identicalLesson.ContentHash,
-                    [], validation.Warnings,
-                    $"Identical content already exists on topic '{identicalLesson.Title}' (Rev {identicalLesson.Revision}). No duplicate created.");
+                if (identicalLesson is not null)
+                {
+                    await LessonService.RecordLessonHistoryAsync(
+                        dbContext, safeSourceName, summary.ContentHash, importedByUserId,
+                        ImportStatuses.NoOp, 1, 0,
+                        new { mode = "create-v2", note = "Identical V2.0/V2.1 content already imported.", topicId = identicalLesson.TopicId, lessonId = identicalLesson.Id },
+                        startedAt, cancellationToken);
+
+                    return new LessonImportOutcome(
+                        safeSourceName, ImportStatuses.NoOp, identicalLesson.Id, identicalLesson.TopicId,
+                        identicalLesson.Title, identicalLesson.Revision, identicalLesson.ContentHash,
+                        [], validation.Warnings,
+                        $"Identical content already exists on topic '{identicalLesson.Title}' (Rev {identicalLesson.Revision}). No duplicate created.");
+                }
             }
 
             // Warn/require confirmation if a topic with the same normalized title exists.
