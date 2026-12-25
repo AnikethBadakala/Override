@@ -5,6 +5,7 @@ import { AppShell } from '../components/AppShell';
 import { LoadingState } from '../components/SharedUI';
 import { AdminPage } from '../features/admin/AdminPage';
 import { AuthPage } from '../features/auth/AuthPage';
+import { BookmarksPage } from '../features/bookmarks/BookmarksPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { LibraryPage } from '../features/library/LibraryPage';
 import { MyLearningPage } from '../features/my-learning/MyLearningPage';
@@ -72,6 +73,7 @@ export function App() {
                 <Route path="/library" element={<LibraryPage />} />
                 <Route path="/workspace" element={<LearningWorkspacePage />} />
                 <Route path="/workspace/:topicId" element={<LearningWorkspacePage />} />
+                <Route path="/bookmarks" element={<BookmarksPage />} />
                 <Route path="/my-learning" element={<MyLearningPage />} />
                 <Route
                   path="/admin"

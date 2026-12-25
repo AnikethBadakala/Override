@@ -10,8 +10,8 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import quotesData from '../../data/quotes.json';
-import { fetchCatalogStats, fetchLearningDashboard } from '../../lib/api';
-import type { DashboardSummary, LearnerCatalogStats, QuoteItem } from '../../types';
+import { fetchLearningDashboard } from '../../lib/api';
+import type { DashboardSummary, QuoteItem } from '../../types';
 import {
   ActivityChart,
   BentoCard,
@@ -22,25 +22,20 @@ import {
   StatCard,
 } from '../../components/DashboardWidgets';
 import { EmptyState } from '../../components/SharedUI';
+import { GlobalSearchBar } from '../../components/GlobalSearchBar';
 import '../../components/dashboard/dashboard.css';
 
 const QUOTES = quotesData as QuoteItem[];
 
 export function DashboardPage() {
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
-  const [catalogStats, setCatalogStats] = useState<LearnerCatalogStats | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([
-      fetchLearningDashboard(controller.signal).catch(() => null),
-      fetchCatalogStats(controller.signal).catch(() => null),
-    ])
-      .then(([dashRes, statsRes]) => {
-        setDashboard(dashRes);
-        setCatalogStats(statsRes);
-      })
+    fetchLearningDashboard(controller.signal)
+      .then((dashRes) => setDashboard(dashRes))
+      .catch(() => setDashboard(null))
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
@@ -53,6 +48,8 @@ export function DashboardPage() {
 
   return (
     <div className="dashboard-page">
+      <GlobalSearchBar />
+
       <div className="bento-grid-main">
         <div className="span-8">
           <MotivationalHero quotes={QUOTES} />
@@ -114,7 +111,7 @@ export function DashboardPage() {
           value={loading ? '—' : dashboard ? dashboard.topicsMastered.toLocaleString() : '0'}
           subtext={
             dashboard
-              ? `of ${dashboard.totalPublishedLessons} published lesson${dashboard.totalPublishedLessons === 1 ? '' : 's'}`
+              ? `of ${dashboard.totalPublishedLessons} published topic${dashboard.totalPublishedLessons === 1 ? '' : 's'}${dashboard.topicsInProgress ? ` · ${dashboard.topicsInProgress} in progress` : ''}`
               : 'All difficulty levels passed'
           }
           icon={<CheckCircle2 size={20} />}
@@ -124,9 +121,9 @@ export function DashboardPage() {
           label="Overall Progress"
           value={loading ? '—' : dashboard ? `${dashboard.overallProgressPercent}%` : '0%'}
           subtext={
-            catalogStats
-              ? `${catalogStats.topics.toLocaleString()} topics in catalog`
-              : 'Published curriculum progress'
+            dashboard
+              ? `${dashboard.activeCategories ?? 0} categor${(dashboard.activeCategories ?? 0) === 1 ? 'y' : 'ies'} · ${dashboard.activeTopics ?? dashboard.totalPublishedLessons} active topic${(dashboard.activeTopics ?? dashboard.totalPublishedLessons) === 1 ? '' : 's'}`
+              : 'Active library progress'
           }
           icon={<TrendingUp size={20} />}
           tone="sky"
@@ -179,13 +176,13 @@ export function DashboardPage() {
                   <span className="badge badge-lavender">Knowledge Library</span>
                   <h2>Start Your Next Lesson</h2>
                   <p className="continue-desc">
-                    {catalogStats && catalogStats.availableLessons > 0
-                      ? `${catalogStats.availableLessons} published lesson${catalogStats.availableLessons === 1 ? ' is' : 's are'} ready to study. Browse tracks and open any topic marked Available.`
-                      : 'Browse the catalog structure. Published lessons will appear here as soon as an administrator publishes them.'}
+                    {dashboard && dashboard.totalPublishedLessons > 0
+                      ? `${dashboard.totalPublishedLessons} published topic${dashboard.totalPublishedLessons === 1 ? ' is' : 's are'} ready in your Knowledge Library.`
+                      : 'Published independent topics will appear here as soon as an administrator publishes them.'}
                   </p>
                 </div>
                 <span className="badge badge-mint">
-                  {catalogStats ? `${catalogStats.availableLessons} Ready` : 'Live'}
+                  {dashboard ? `${dashboard.totalPublishedLessons} Ready` : 'Live'}
                 </span>
               </div>
 

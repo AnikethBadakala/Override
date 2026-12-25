@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   Database,
   Eye,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  Trash2,
   Upload,
   UserCheck,
   UserPlus,
@@ -61,10 +63,20 @@ import { StatCard } from '../../components/DashboardWidgets';
 import { EmptyState, LoadingState, Modal, Toast } from '../../components/SharedUI';
 import { ContentBlockRenderer } from '../../components/ContentBlockRenderer';
 import { AssessmentPanel } from '../../components/workspace/AssessmentPanel';
+import {
+  CategoriesCollectionsPanel,
+  ImportV2Panel,
+  IndependentTopicsPanel,
+} from './KnowledgeLibraryAdmin';
+import { ContentLifecyclePanel } from './ContentLifecyclePanel';
 import './admin.css';
 
-type AdminTab = 'users' | 'content';
-type ContentSubTab = 'catalog' | 'lessons' | 'manage' | 'availability' | 'history';
+const LearningAnalyticsPanel = lazy(() =>
+  import('./LearningAnalyticsPanel').then((m) => ({ default: m.LearningAnalyticsPanel })),
+);
+
+type AdminTab = 'users' | 'content' | 'analytics';
+type ContentSubTab = 'categories' | 'topics' | 'import-v2' | 'manage' | 'lifecycle' | 'lessons' | 'catalog' | 'availability' | 'history';
 
 const ACCESS_ID_HINT =
   'Minimum 16 characters, at least 8 distinct characters, and at least 3 of: uppercase, lowercase, numbers, symbols. Avoid common words or sequences.';
@@ -90,7 +102,7 @@ function statusBadgeClass(status: string): string {
 export function AdminPage() {
   const { appUser } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>('users');
-  const [contentSubTab, setContentSubTab] = useState<ContentSubTab>('catalog');
+  const [contentSubTab, setContentSubTab] = useState<ContentSubTab>('topics');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // User Management state
@@ -571,9 +583,23 @@ export function AdminPage() {
           <Database size={16} />
           <span>Content & Catalog</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'analytics'}
+          className={`admin-tab ${activeTab === 'analytics' ? 'active' : ''}`}
+          onClick={() => setActiveTab('analytics')}
+        >
+          <BarChart3 size={16} />
+          <span>Learning Analytics</span>
+        </button>
       </div>
 
-      {activeTab === 'users' ? (
+      {activeTab === 'analytics' ? (
+        <Suspense fallback={<LoadingState label="Loading Learning Analytics..." />}>
+          <LearningAnalyticsPanel />
+        </Suspense>
+      ) : activeTab === 'users' ? (
         <>
           <section className="bento-card">
             <div className="bento-card-header">
@@ -812,20 +838,29 @@ export function AdminPage() {
             <button
               type="button"
               role="tab"
-              aria-selected={contentSubTab === 'catalog'}
-              className={`admin-tab ${contentSubTab === 'catalog' ? 'active' : ''}`}
-              onClick={() => setContentSubTab('catalog')}
+              aria-selected={contentSubTab === 'categories'}
+              className={`admin-tab ${contentSubTab === 'categories' ? 'active' : ''}`}
+              onClick={() => setContentSubTab('categories')}
             >
-              <FileSpreadsheet size={15} /> Catalog Import
+              <Layers size={15} /> Categories & Collections
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={contentSubTab === 'lessons'}
-              className={`admin-tab ${contentSubTab === 'lessons' ? 'active' : ''}`}
-              onClick={() => setContentSubTab('lessons')}
+              aria-selected={contentSubTab === 'topics'}
+              className={`admin-tab ${contentSubTab === 'topics' ? 'active' : ''}`}
+              onClick={() => setContentSubTab('topics')}
             >
-              <FileJson size={15} /> Lesson Import
+              <Database size={15} /> Topics
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={contentSubTab === 'import-v2'}
+              className={`admin-tab ${contentSubTab === 'import-v2' ? 'active' : ''}`}
+              onClick={() => setContentSubTab('import-v2')}
+            >
+              <Upload size={15} /> Import V2.0
             </button>
             <button
               type="button"
@@ -839,11 +874,38 @@ export function AdminPage() {
             <button
               type="button"
               role="tab"
+              aria-selected={contentSubTab === 'lifecycle'}
+              className={`admin-tab ${contentSubTab === 'lifecycle' ? 'active' : ''}`}
+              onClick={() => setContentSubTab('lifecycle')}
+            >
+              <Trash2 size={15} /> Lifecycle & Deletion
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={contentSubTab === 'lessons'}
+              className={`admin-tab ${contentSubTab === 'lessons' ? 'active' : ''}`}
+              onClick={() => setContentSubTab('lessons')}
+            >
+              <FileJson size={15} /> V1.0 Import
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={contentSubTab === 'catalog'}
+              className={`admin-tab ${contentSubTab === 'catalog' ? 'active' : ''}`}
+              onClick={() => setContentSubTab('catalog')}
+            >
+              <FileSpreadsheet size={15} /> Legacy V11 CSV
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={contentSubTab === 'availability'}
               className={`admin-tab ${contentSubTab === 'availability' ? 'active' : ''}`}
               onClick={() => setContentSubTab('availability')}
             >
-              <Layers size={15} /> Availability
+              <Layers size={15} /> Legacy Availability
             </button>
             <button
               type="button"
@@ -855,6 +917,28 @@ export function AdminPage() {
               <History size={15} /> Import History
             </button>
           </div>
+
+          {contentSubTab === 'categories' ? (
+            <CategoriesCollectionsPanel onNotify={(msg) => setToastMsg(msg)} />
+          ) : null}
+
+          {contentSubTab === 'lifecycle' ? (
+            <ContentLifecyclePanel onNotify={(msg) => setToastMsg(msg)} />
+          ) : null}
+
+          {contentSubTab === 'topics' ? (
+            <IndependentTopicsPanel onNotify={(msg) => setToastMsg(msg)} />
+          ) : null}
+
+          {contentSubTab === 'import-v2' ? (
+            <ImportV2Panel
+              onNotify={(msg) => setToastMsg(msg)}
+              onImported={() => {
+                void loadCatalogStats();
+                void loadAdminLessons();
+              }}
+            />
+          ) : null}
 
           {contentSubTab === 'catalog' ? (
             <section className="bento-card">

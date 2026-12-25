@@ -9,11 +9,14 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Override.Api.Analytics;
 using Override.Api.Auth;
 using Override.Api.Catalog;
 using Override.Api.Data;
 using Override.Api.Learning;
 using Override.Api.Lessons;
+using Override.Api.Library;
+using Override.Api.Search;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -1697,6 +1700,10 @@ app.MapPost("/api/admin/lessons/{id:guid}/publish", async (
   .WithName("AdminPublishLesson");
 
 app.MapLearningEndpoints();
+app.MapKnowledgeLibraryEndpoints();
+app.MapContentLifecycleEndpoints();
+app.MapSearchEndpoints();
+app.MapAnalyticsEndpoints();
 
 app.Run();
 

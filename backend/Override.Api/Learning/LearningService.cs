@@ -956,7 +956,26 @@ public sealed record BookmarkDto(
     string? TrackName,
     string? ModuleName,
     string Availability,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc,
+    string BookmarkType = BookmarkTypes.Topic,
+    string? DifficultyLevel = null,
+    string? SectionId = null,
+    string? SectionTitle = null,
+    int? LessonRevision = null,
+    int? ActiveRevision = null,
+    bool SectionAvailable = true,
+    string? CategoryId = null,
+    string ProgressStatus = TopicProgressStatuses.NotStarted,
+    int ProgressPercent = 0,
+    bool IsMastered = false);
+
+public sealed record CreateBookmarkRequest(
+    string TopicId,
+    string? BookmarkType = null,
+    string? DifficultyLevel = null,
+    string? SectionId = null,
+    string? SectionTitle = null,
+    int? LessonRevision = null);
 
 public sealed record PersonalNoteDto(
     Guid Id,
@@ -1080,7 +1099,10 @@ public sealed record DashboardSummaryDto(
     IReadOnlyList<RoadmapSummaryDto> ActiveRoadmaps,
     IReadOnlyList<RevisionItemDto> PendingRevisions,
     IReadOnlyList<RecentActivityItemDto> RecentActivity,
-    IReadOnlyList<AchievementDto> Achievements);
+    IReadOnlyList<AchievementDto> Achievements,
+    int ActiveCategories = 0,
+    int ActiveTopics = 0,
+    int TopicsInProgress = 0);
 
 public sealed record TopicSuggestionDto(
     Guid Id,

@@ -15,22 +15,24 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
-  addBookmark,
   ApiError,
+  createBookmarkEntry,
   createNote,
   deleteNote,
-  fetchBookmarks,
+  fetchBookmarksFiltered,
   fetchNotes,
   fetchPublishedLessonByTopic,
   fetchTopicProgress,
-  removeBookmark,
+  removeBookmarkById,
   saveLearningPosition,
   toggleObjectiveProgress,
   toggleSectionProgress,
   updateNote,
 } from '../../lib/api';
+import { useEngagementTracking } from '../../lib/useEngagementTracking';
 import type {
   AssessmentSubmitResult,
+  BookmarkItem,
   DifficultyLevel,
   LearnerLessonResponse,
   PersonalNoteItem,
@@ -47,10 +49,16 @@ const LEVEL_LABELS: Record<DifficultyLevel, string> = {
   intermediate: 'Intermediate',
   advanced: 'Advanced',
 };
+const LEVEL_EXPERIENCE_LABELS: Record<DifficultyLevel, string> = {
+  beginner: 'Up to 2 Years of Experience',
+  intermediate: '3–5 Years of Experience',
+  advanced: '8+ Years of Experience',
+};
 
 export function LearningWorkspacePage() {
   const { topicId } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const highlightQuery = (searchParams.get('hl') ?? '').trim();
 
   const [lessonResponse, setLessonResponse] = useState<LearnerLessonResponse | null>(null);
   const [loading, setLoading] = useState(Boolean(topicId));
@@ -62,8 +70,8 @@ export function LearningWorkspacePage() {
   const [navOpen, setNavOpen] = useState(true);
   const [showNotes, setShowNotes] = useState(false);
 
-  // Persisted state from backend
-  const [bookmarked, setBookmarked] = useState(false);
+  // Persisted state from backend (topic, difficulty, and section bookmarks)
+  const [topicBookmarks, setTopicBookmarks] = useState<BookmarkItem[]>([]);
   const [bookmarkBusy, setBookmarkBusy] = useState(false);
   const [completedIds, setCompletedIds] = useState<Set<string>>(new Set());
   const [completedObjectives, setCompletedObjectives] = useState<Set<number>>(new Set());
@@ -97,11 +105,11 @@ export function LearningWorkspacePage() {
     try {
       const [data, bookmarksRes, notesRes] = await Promise.all([
         fetchPublishedLessonByTopic(topicId, signal),
-        fetchBookmarks(signal).catch(() => []),
+        fetchBookmarksFiltered({}, signal).catch(() => [] as BookmarkItem[]),
         fetchNotes(topicId, signal).catch(() => []),
       ]);
       setLessonResponse(data);
-      setBookmarked(bookmarksRes.some((b) => b.topicId === data.topicId));
+      setTopicBookmarks(bookmarksRes.filter((b) => b.topicId === data.topicId));
       setNotes(notesRes);
 
       const requestedLevel = searchParams.get('level') as DifficultyLevel | null;
@@ -281,21 +289,136 @@ export function LearningWorkspacePage() {
     }
   };
 
-  const handleToggleBookmark = async () => {
+  // Active learning time tracking (paused when tab hidden or after 120s inactivity)
+  useEngagementTracking({
+    enabled: Boolean(lessonResponse && activeStepId),
+    topicId: lessonResponse?.topicId,
+    difficultyLevel: selectedLevel,
+    lessonRevision: lessonResponse?.revision,
+    sectionId: activeStepId,
+  });
+
+  // Sync URL query parameters with selected difficulty & section so direct URLs survive refresh
+  const selectLevelWithUrl = useCallback(
+    (level: DifficultyLevel) => {
+      setSelectedLevel(level);
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('level', level);
+        next.delete('section');
+        return next;
+      }, { replace: true });
+    },
+    [setSearchParams],
+  );
+
+  const selectStepWithUrl = useCallback(
+    (stepId: string) => {
+      setActiveStepId(stepId);
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('level', selectedLevel);
+        if (stepId !== ASSESSMENT_STEP_ID) {
+          next.set('section', stepId);
+        } else {
+          next.delete('section');
+        }
+        return next;
+      }, { replace: true });
+    },
+    [selectedLevel, setSearchParams],
+  );
+
+  const topicLevelBookmark = useMemo(
+    () => topicBookmarks.find((b) => (b.bookmarkType ?? 'topic') === 'topic'),
+    [topicBookmarks],
+  );
+
+  const difficultyBookmark = useMemo(
+    () => topicBookmarks.find((b) => b.bookmarkType === 'difficulty' && b.difficultyLevel === selectedLevel),
+    [topicBookmarks, selectedLevel],
+  );
+
+  const getSectionBookmark = useCallback(
+    (sectionId: string) =>
+      topicBookmarks.find(
+        (b) => b.bookmarkType === 'section' && b.difficultyLevel === selectedLevel && b.sectionId === sectionId,
+      ),
+    [topicBookmarks, selectedLevel],
+  );
+
+  const handleToggleTopicBookmark = async () => {
     if (!lessonResponse || bookmarkBusy) return;
     setBookmarkBusy(true);
     try {
-      if (bookmarked) {
-        await removeBookmark(lessonResponse.topicId);
-        setBookmarked(false);
-        setToastMsg('Bookmark removed.');
+      if (topicLevelBookmark) {
+        await removeBookmarkById(topicLevelBookmark.id);
+        setTopicBookmarks((prev) => prev.filter((b) => b.id !== topicLevelBookmark.id));
+        setToastMsg('Topic bookmark removed.');
       } else {
-        await addBookmark(lessonResponse.topicId);
-        setBookmarked(true);
-        setToastMsg('Lesson bookmarked.');
+        const created = await createBookmarkEntry({
+          topicId: lessonResponse.topicId,
+          bookmarkType: 'topic',
+          lessonRevision: lessonResponse.revision,
+        });
+        setTopicBookmarks((prev) => [...prev.filter((b) => b.id !== created.id), created]);
+        setToastMsg('Topic bookmarked.');
       }
     } catch (err) {
       setToastMsg(err instanceof Error ? err.message : 'Unable to update bookmark.');
+    } finally {
+      setBookmarkBusy(false);
+    }
+  };
+
+  const handleToggleDifficultyBookmark = async () => {
+    if (!lessonResponse || bookmarkBusy) return;
+    setBookmarkBusy(true);
+    try {
+      if (difficultyBookmark) {
+        await removeBookmarkById(difficultyBookmark.id);
+        setTopicBookmarks((prev) => prev.filter((b) => b.id !== difficultyBookmark.id));
+        setToastMsg(`${LEVEL_LABELS[selectedLevel]} bookmark removed.`);
+      } else {
+        const created = await createBookmarkEntry({
+          topicId: lessonResponse.topicId,
+          bookmarkType: 'difficulty',
+          difficultyLevel: selectedLevel,
+          lessonRevision: lessonResponse.revision,
+        });
+        setTopicBookmarks((prev) => [...prev.filter((b) => b.id !== created.id), created]);
+        setToastMsg(`${LEVEL_LABELS[selectedLevel]} level bookmarked.`);
+      }
+    } catch (err) {
+      setToastMsg(err instanceof Error ? err.message : 'Unable to update difficulty bookmark.');
+    } finally {
+      setBookmarkBusy(false);
+    }
+  };
+
+  const handleToggleSectionBookmark = async (sectionId: string, sectionTitle: string) => {
+    if (!lessonResponse || bookmarkBusy) return;
+    setBookmarkBusy(true);
+    const existing = getSectionBookmark(sectionId);
+    try {
+      if (existing) {
+        await removeBookmarkById(existing.id);
+        setTopicBookmarks((prev) => prev.filter((b) => b.id !== existing.id));
+        setToastMsg('Section bookmark removed.');
+      } else {
+        const created = await createBookmarkEntry({
+          topicId: lessonResponse.topicId,
+          bookmarkType: 'section',
+          difficultyLevel: selectedLevel,
+          sectionId,
+          sectionTitle,
+          lessonRevision: lessonResponse.revision,
+        });
+        setTopicBookmarks((prev) => [...prev.filter((b) => b.id !== created.id), created]);
+        setToastMsg('Section bookmarked.');
+      }
+    } catch (err) {
+      setToastMsg(err instanceof Error ? err.message : 'Unable to update section bookmark.');
     } finally {
       setBookmarkBusy(false);
     }
@@ -451,8 +574,16 @@ export function LearningWorkspacePage() {
             <span className="topic-meta-item">
               <Clock size={13} /> {currentLevelData.estimatedMinutes} min
             </span>
+            <span className="badge badge-neutral">
+              {LEVEL_EXPERIENCE_LABELS[selectedLevel]}
+            </span>
           </div>
           <h1>{lesson.title}</h1>
+          {lesson.description ? (
+            <p className="page-subtitle" style={{ marginTop: '0.25rem' }}>
+              {lesson.description}
+            </p>
+          ) : null}
           {lesson.sources.length > 0 ? (
             <div className="source-list">
               {lesson.sources.map((src) => (
@@ -475,8 +606,9 @@ export function LearningWorkspacePage() {
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  title={LEVEL_EXPERIENCE_LABELS[level]}
                   className={`difficulty-tab ${active ? 'active' : ''}`}
-                  onClick={() => setSelectedLevel(level)}
+                  onClick={() => selectLevelWithUrl(level)}
                 >
                   {LEVEL_LABELS[level]}
                   {passed ? ' ✓' : ''}
@@ -484,6 +616,16 @@ export function LearningWorkspacePage() {
               );
             })}
           </div>
+          <button
+            type="button"
+            className={`btn btn-secondary btn-icon ${difficultyBookmark ? 'bookmarked' : ''}`}
+            disabled={bookmarkBusy}
+            onClick={() => void handleToggleDifficultyBookmark()}
+            aria-label={difficultyBookmark ? `Remove ${LEVEL_LABELS[selectedLevel]} bookmark` : `Bookmark ${LEVEL_LABELS[selectedLevel]} level`}
+            title={difficultyBookmark ? `${LEVEL_LABELS[selectedLevel]} level bookmarked` : `Bookmark ${LEVEL_LABELS[selectedLevel]} level`}
+          >
+            <Bookmark size={15} fill={difficultyBookmark ? 'currentColor' : 'none'} />
+          </button>
           <button
             type="button"
             className="btn btn-secondary btn-icon"
@@ -495,13 +637,13 @@ export function LearningWorkspacePage() {
           </button>
           <button
             type="button"
-            className={`btn btn-secondary btn-icon ${bookmarked ? 'bookmarked' : ''}`}
+            className={`btn btn-secondary btn-icon ${topicLevelBookmark ? 'bookmarked' : ''}`}
             disabled={bookmarkBusy}
-            onClick={() => void handleToggleBookmark()}
-            aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark lesson'}
-            title={bookmarked ? 'Bookmarked' : 'Bookmark lesson'}
+            onClick={() => void handleToggleTopicBookmark()}
+            aria-label={topicLevelBookmark ? 'Remove topic bookmark' : 'Bookmark topic'}
+            title={topicLevelBookmark ? 'Topic bookmarked' : 'Bookmark entire topic'}
           >
-            <Bookmark size={17} fill={bookmarked ? 'currentColor' : 'none'} />
+            <Bookmark size={17} fill={topicLevelBookmark ? 'currentColor' : 'none'} />
           </button>
           <button
             type="button"
@@ -661,7 +803,7 @@ export function LearningWorkspacePage() {
                     key={section.id}
                     type="button"
                     className={`section-nav-item ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}`}
-                    onClick={() => setActiveStepId(section.id)}
+                    onClick={() => selectStepWithUrl(section.id)}
                     aria-current={isActive ? 'step' : undefined}
                   >
                     <span className="section-nav-index">
@@ -678,7 +820,7 @@ export function LearningWorkspacePage() {
                   className={`section-nav-item assessment-step ${
                     activeStepId === ASSESSMENT_STEP_ID ? 'active' : ''
                   } ${passedLevels.has(selectedLevel) ? 'done' : ''}`}
-                  onClick={() => setActiveStepId(ASSESSMENT_STEP_ID)}
+                  onClick={() => selectStepWithUrl(ASSESSMENT_STEP_ID)}
                   aria-current={activeStepId === ASSESSMENT_STEP_ID ? 'step' : undefined}
                 >
                   <span className="section-nav-index">
@@ -712,20 +854,41 @@ export function LearningWorkspacePage() {
                       <span className="badge badge-neutral">
                         Section {activeStepIndex + 1} of {currentLevelData.sections.length}
                       </span>
+                      {highlightQuery ? (
+                        <span className="badge badge-amber" style={{ marginLeft: '0.4rem' }}>
+                          Search match: “{highlightQuery}”
+                        </span>
+                      ) : null}
                       <h2>{activeSection.title}</h2>
                     </div>
 
-                    <button
-                      type="button"
-                      className={`btn ${
-                        completedIds.has(activeSection.id) ? 'btn-primary' : 'btn-secondary'
-                      }`}
-                      onClick={() => void toggleSectionDone(activeSection.id)}
-                    >
-                      <CheckCircle2 size={15} />
-                      {completedIds.has(activeSection.id) ? 'Completed' : 'Mark complete'}
-                    </button>
+                    <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className={`btn ${getSectionBookmark(activeSection.id) ? 'btn-primary' : 'btn-secondary'}`}
+                        disabled={bookmarkBusy}
+                        onClick={() => void handleToggleSectionBookmark(activeSection.id, activeSection.title)}
+                        aria-label={getSectionBookmark(activeSection.id) ? 'Remove section bookmark' : 'Bookmark this section'}
+                      >
+                        <Bookmark size={14} fill={getSectionBookmark(activeSection.id) ? 'currentColor' : 'none'} />
+                        {getSectionBookmark(activeSection.id) ? 'Saved' : 'Save section'}
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`btn ${
+                          completedIds.has(activeSection.id) ? 'btn-primary' : 'btn-secondary'
+                        }`}
+                        onClick={() => void toggleSectionDone(activeSection.id)}
+                      >
+                        <CheckCircle2 size={15} />
+                        {completedIds.has(activeSection.id) ? 'Completed' : 'Mark complete'}
+                      </button>
+                    </div>
                   </div>
+                  <p className="stat-subtext" style={{ marginTop: '-0.35rem', marginBottom: '0.75rem' }}>
+                    Active learning time is estimated while this tab is visible and active (paused when hidden or idle). No keystrokes are recorded.
+                  </p>
 
                   {activeSection.blocks.map((block) => (
                     <ContentBlockRenderer key={block.id} block={block} />

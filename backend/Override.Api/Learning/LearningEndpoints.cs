@@ -518,23 +518,21 @@ public static class LearningEndpoints
           .WithName("GetAssessmentHistory");
 
         // =========================================================
-        // 3. Bookmarks
+        // 3. Bookmarks (Topic, Difficulty, and Section levels)
         // =========================================================
 
         app.MapGet("/api/learning/bookmarks", async (
+            string? q,
+            string? categoryId,
+            string? difficulty,
+            string? type,
+            string? sort,
             HttpContext httpContext,
             OverrideDbContext dbContext,
             CancellationToken cancellationToken) =>
         {
             var userId = httpContext.User.GetUserId();
             if (userId is null) return Results.Unauthorized();
-
-            var activeTopicIds = await dbContext.Lessons
-                .AsNoTracking()
-                .Where(l => l.Status == LessonStatuses.Published && l.IsActivePublished)
-                .Select(l => l.TopicId)
-                .ToListAsync(cancellationToken);
-            var availableSet = activeTopicIds.ToHashSet(StringComparer.Ordinal);
 
             var rows = await (
                 from b in dbContext.Bookmarks.AsNoTracking()
@@ -546,24 +544,320 @@ public static class LearningEndpoints
                     b.Id,
                     b.TopicId,
                     t.Name,
+                    t.CategoryId,
                     t.LearningTrack,
                     t.ModuleName,
+                    t.IsArchived,
+                    t.IsActiveLibrary,
+                    b.BookmarkType,
+                    b.DifficultyLevel,
+                    b.SectionId,
+                    b.SectionTitle,
+                    b.LessonRevision,
                     b.CreatedAtUtc
                 }
             ).ToListAsync(cancellationToken);
 
-            var result = rows.Select(r => new BookmarkDto(
-                r.Id,
-                r.TopicId,
-                r.Name,
-                r.LearningTrack,
-                r.ModuleName,
-                availableSet.Contains(r.TopicId) ? "Available" : "Coming Soon",
-                r.CreatedAtUtc)).ToList();
+            var topicIds = rows.Select(r => r.TopicId).Distinct(StringComparer.Ordinal).ToList();
 
-            return Results.Ok(result);
+            var activeLessons = topicIds.Count == 0
+                ? []
+                : await dbContext.Lessons
+                    .AsNoTracking()
+                    .Where(l => topicIds.Contains(l.TopicId) && l.Status == LessonStatuses.Published && l.IsActivePublished)
+                    .Select(l => new { l.TopicId, l.Revision, l.DocumentJson })
+                    .ToListAsync(cancellationToken);
+            var activeLessonMap = activeLessons.ToDictionary(l => l.TopicId, StringComparer.Ordinal);
+
+            var masteredSet = await LearningService.GetMasteredTopicIdsAsync(dbContext, userId.Value, cancellationToken);
+
+            var progressRows = topicIds.Count == 0
+                ? []
+                : await dbContext.UserTopicProgress
+                    .AsNoTracking()
+                    .Where(p => p.UserId == userId.Value && topicIds.Contains(p.TopicId))
+                    .ToListAsync(cancellationToken);
+
+            var sectionProgressRows = topicIds.Count == 0
+                ? []
+                : await dbContext.UserSectionProgress
+                    .AsNoTracking()
+                    .Where(s => s.UserId == userId.Value && topicIds.Contains(s.TopicId) && s.IsCompleted)
+                    .ToListAsync(cancellationToken);
+
+            var result = rows.Select(r =>
+            {
+                var hasActiveLesson = activeLessonMap.TryGetValue(r.TopicId, out var activeLesson);
+                var isPublishedAndActive = hasActiveLesson && r.IsActiveLibrary && !r.IsArchived;
+                var effectiveSectionTitle = r.SectionTitle;
+                var sectionAvailable = true;
+                var availability = "Available";
+
+                if (r.IsArchived)
+                {
+                    availability = "Archived";
+                    sectionAvailable = false;
+                }
+                else if (!hasActiveLesson || !r.IsActiveLibrary)
+                {
+                    availability = "Unavailable";
+                    sectionAvailable = false;
+                }
+                else if (string.Equals(r.BookmarkType, BookmarkTypes.Section, StringComparison.OrdinalIgnoreCase)
+                         && !string.IsNullOrEmpty(r.SectionId))
+                {
+                    // Check revision compatibility against active published revision using stable sectionId.
+                    var resolved = ResolveActiveSectionTitle(activeLesson!.DocumentJson, r.DifficultyLevel, r.SectionId);
+                    if (resolved is null)
+                    {
+                        availability = "SectionRemoved";
+                        sectionAvailable = false;
+                    }
+                    else
+                    {
+                        effectiveSectionTitle = resolved;
+                        sectionAvailable = true;
+                    }
+                }
+                else if (string.Equals(r.BookmarkType, BookmarkTypes.Difficulty, StringComparison.OrdinalIgnoreCase)
+                         && !string.IsNullOrEmpty(r.DifficultyLevel))
+                {
+                    var levels = Lessons.LessonService.ExtractLevels(activeLesson!.DocumentJson);
+                    if (!levels.Contains(r.DifficultyLevel, StringComparer.OrdinalIgnoreCase))
+                    {
+                        availability = "Unavailable";
+                        sectionAvailable = false;
+                    }
+                }
+
+                // Compute learning progress summary
+                var isMastered = masteredSet.Contains(r.TopicId);
+                var topicProgs = progressRows.Where(p => string.Equals(p.TopicId, r.TopicId, StringComparison.Ordinal)).ToList();
+                var progressStatus = TopicProgressStatuses.NotStarted;
+                var progressPercent = 0;
+
+                if (!string.IsNullOrEmpty(r.DifficultyLevel))
+                {
+                    var lvlProg = topicProgs.FirstOrDefault(p => string.Equals(p.DifficultyLevel, r.DifficultyLevel, StringComparison.OrdinalIgnoreCase));
+                    progressStatus = lvlProg?.Status ?? TopicProgressStatuses.NotStarted;
+                    if (progressStatus == TopicProgressStatuses.Completed)
+                    {
+                        progressPercent = 100;
+                    }
+                    else if (isPublishedAndActive)
+                    {
+                        var totalSecs = CountLevelSections(activeLesson!.DocumentJson, r.DifficultyLevel);
+                        var doneSecs = sectionProgressRows.Count(s =>
+                            string.Equals(s.TopicId, r.TopicId, StringComparison.Ordinal)
+                            && string.Equals(s.DifficultyLevel, r.DifficultyLevel, StringComparison.OrdinalIgnoreCase)
+                            && s.LessonRevision == activeLesson.Revision
+                            && !LearningService.IsObjectiveKey(s.SectionId));
+                        progressPercent = totalSecs > 0 ? Math.Clamp((int)Math.Round(doneSecs * 100.0 / totalSecs), 0, 100) : 0;
+                    }
+                }
+                else
+                {
+                    if (isMastered)
+                    {
+                        progressStatus = TopicProgressStatuses.Completed;
+                        progressPercent = 100;
+                    }
+                    else if (topicProgs.Any(p => p.Status is TopicProgressStatuses.Completed or TopicProgressStatuses.InProgress))
+                    {
+                        progressStatus = TopicProgressStatuses.InProgress;
+                        var completedCount = topicProgs.Count(p => p.Status == TopicProgressStatuses.Completed);
+                        var totalLevels = isPublishedAndActive ? Lessons.LessonService.ExtractLevels(activeLesson!.DocumentJson).Length : 3;
+                        progressPercent = totalLevels > 0 ? Math.Clamp((int)Math.Round(completedCount * 100.0 / totalLevels), 0, 100) : 0;
+                        if (progressPercent == 0) progressPercent = 15;
+                    }
+                }
+
+                return new BookmarkDto(
+                    Id: r.Id,
+                    TopicId: r.TopicId,
+                    TopicTitle: r.Name,
+                    TrackName: r.LearningTrack,
+                    ModuleName: r.ModuleName,
+                    Availability: availability,
+                    CreatedAtUtc: r.CreatedAtUtc,
+                    BookmarkType: string.IsNullOrWhiteSpace(r.BookmarkType) ? BookmarkTypes.Topic : r.BookmarkType,
+                    DifficultyLevel: r.DifficultyLevel,
+                    SectionId: r.SectionId,
+                    SectionTitle: effectiveSectionTitle,
+                    LessonRevision: r.LessonRevision,
+                    ActiveRevision: isPublishedAndActive ? activeLesson!.Revision : null,
+                    SectionAvailable: sectionAvailable,
+                    CategoryId: r.CategoryId,
+                    ProgressStatus: progressStatus,
+                    ProgressPercent: progressPercent,
+                    IsMastered: isMastered);
+            }).AsEnumerable();
+
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var term = q.Trim();
+                result = result.Where(b =>
+                    b.TopicTitle.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || (b.SectionTitle is not null && b.SectionTitle.Contains(term, StringComparison.OrdinalIgnoreCase))
+                    || (b.TrackName is not null && b.TrackName.Contains(term, StringComparison.OrdinalIgnoreCase))
+                    || (b.ModuleName is not null && b.ModuleName.Contains(term, StringComparison.OrdinalIgnoreCase)));
+            }
+
+            if (!string.IsNullOrWhiteSpace(categoryId))
+            {
+                var cid = categoryId.Trim();
+                result = result.Where(b => string.Equals(b.CategoryId, cid, StringComparison.Ordinal));
+            }
+
+            if (!string.IsNullOrWhiteSpace(difficulty))
+            {
+                var diff = difficulty.Trim().ToLowerInvariant();
+                result = result.Where(b => string.Equals(b.DifficultyLevel, diff, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (!string.IsNullOrWhiteSpace(type))
+            {
+                var bmType = type.Trim().ToLowerInvariant();
+                result = result.Where(b => string.Equals(b.BookmarkType, bmType, StringComparison.OrdinalIgnoreCase));
+            }
+
+            var ordered = string.Equals(sort?.Trim(), "alpha", StringComparison.OrdinalIgnoreCase)
+                ? result.OrderBy(b => b.TopicTitle, StringComparer.OrdinalIgnoreCase).ThenBy(b => b.SectionTitle, StringComparer.OrdinalIgnoreCase)
+                : result.OrderByDescending(b => b.CreatedAtUtc);
+
+            return Results.Ok(ordered.ToList());
         }).RequireAuthorization(AuthPolicies.AuthenticatedUser)
           .WithName("ListBookmarks");
+
+        app.MapPost("/api/learning/bookmarks", async (
+            CreateBookmarkRequest request,
+            HttpContext httpContext,
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var userId = httpContext.User.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var topicId = request.TopicId?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(topicId))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["topicId"] = ["Topic identifier is required."]
+                });
+            }
+
+            var bmType = string.IsNullOrWhiteSpace(request.BookmarkType)
+                ? BookmarkTypes.Topic
+                : request.BookmarkType.Trim().ToLowerInvariant();
+
+            if (bmType is not (BookmarkTypes.Topic or BookmarkTypes.Difficulty or BookmarkTypes.Section))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["bookmarkType"] = ["Bookmark type must be topic, difficulty, or section."]
+                });
+            }
+
+            string? difficultyLevel = null;
+            string? sectionId = null;
+            string? sectionTitle = null;
+            string targetKey = "topic";
+
+            if (bmType is BookmarkTypes.Difficulty or BookmarkTypes.Section)
+            {
+                difficultyLevel = request.DifficultyLevel?.Trim().ToLowerInvariant();
+                if (difficultyLevel is not ("beginner" or "intermediate" or "advanced"))
+                {
+                    return Results.ValidationProblem(new Dictionary<string, string[]>
+                    {
+                        ["difficultyLevel"] = ["Difficulty level must be beginner, intermediate, or advanced."]
+                    });
+                }
+
+                targetKey = $"difficulty:{difficultyLevel}";
+            }
+
+            if (bmType == BookmarkTypes.Section)
+            {
+                sectionId = request.SectionId?.Trim();
+                if (string.IsNullOrWhiteSpace(sectionId) || sectionId.Length > 120)
+                {
+                    return Results.ValidationProblem(new Dictionary<string, string[]>
+                    {
+                        ["sectionId"] = ["A valid section identifier is required for section bookmarks."]
+                    });
+                }
+                sectionTitle = string.IsNullOrWhiteSpace(request.SectionTitle)
+                    ? sectionId
+                    : request.SectionTitle.Trim()[..Math.Min(500, request.SectionTitle.Trim().Length)];
+                targetKey = $"section:{difficultyLevel}:{sectionId}";
+                if (targetKey.Length > 200) targetKey = targetKey[..200];
+            }
+
+            var topic = await dbContext.CatalogNodes
+                .AsNoTracking()
+                .Where(n => n.Id == topicId && n.NodeType == CatalogNodeTypes.Topic)
+                .Select(n => new { n.Id, n.Name, n.CategoryId, n.LearningTrack, n.ModuleName, n.IsArchived, n.IsActiveLibrary })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (topic is null) return Results.NotFound();
+
+            var activeLesson = await dbContext.Lessons
+                .AsNoTracking()
+                .Where(l => l.TopicId == topicId && l.Status == LessonStatuses.Published && l.IsActivePublished)
+                .Select(l => new { l.Revision, l.DocumentJson })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var isAvailable = activeLesson is not null && topic.IsActiveLibrary && !topic.IsArchived;
+            if (bmType == BookmarkTypes.Section && activeLesson is not null && sectionId is not null)
+            {
+                var resolvedTitle = ResolveActiveSectionTitle(activeLesson.DocumentJson, difficultyLevel, sectionId);
+                if (resolvedTitle is not null)
+                {
+                    sectionTitle = resolvedTitle;
+                }
+            }
+
+            var existing = await dbContext.Bookmarks
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    b => b.UserId == userId.Value && b.TopicId == topicId && b.TargetKey == targetKey,
+                    cancellationToken);
+
+            if (existing is not null)
+            {
+                return Results.Ok(new BookmarkDto(
+                    existing.Id, topic.Id, topic.Name, topic.LearningTrack, topic.ModuleName,
+                    isAvailable ? "Available" : (topic.IsArchived ? "Archived" : "Unavailable"),
+                    existing.CreatedAtUtc, existing.BookmarkType, existing.DifficultyLevel,
+                    existing.SectionId, existing.SectionTitle, existing.LessonRevision,
+                    activeLesson?.Revision, isAvailable, topic.CategoryId));
+            }
+
+            var bm = new Bookmark
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId.Value,
+                TopicId = topicId,
+                BookmarkType = bmType,
+                DifficultyLevel = difficultyLevel,
+                SectionId = sectionId,
+                SectionTitle = sectionTitle,
+                LessonRevision = request.LessonRevision ?? activeLesson?.Revision,
+                TargetKey = targetKey,
+                CreatedAtUtc = DateTimeOffset.UtcNow
+            };
+            dbContext.Bookmarks.Add(bm);
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            return Results.Created($"/api/learning/bookmarks/item/{bm.Id}", new BookmarkDto(
+                bm.Id, topic.Id, topic.Name, topic.LearningTrack, topic.ModuleName,
+                isAvailable ? "Available" : (topic.IsArchived ? "Archived" : "Unavailable"),
+                bm.CreatedAtUtc, bm.BookmarkType, bm.DifficultyLevel,
+                bm.SectionId, bm.SectionTitle, bm.LessonRevision,
+                activeLesson?.Revision, isAvailable, topic.CategoryId));
+        }).RequireAuthorization(AuthPolicies.AuthenticatedUser)
+          .WithName("CreateBookmark");
 
         app.MapPost("/api/learning/bookmarks/{topicId}", async (
             string topicId,
@@ -577,23 +871,28 @@ public static class LearningEndpoints
             var topic = await dbContext.CatalogNodes
                 .AsNoTracking()
                 .Where(n => n.Id == topicId && n.NodeType == CatalogNodeTypes.Topic)
-                .Select(n => new { n.Id, n.Name, n.LearningTrack, n.ModuleName })
+                .Select(n => new { n.Id, n.Name, n.CategoryId, n.LearningTrack, n.ModuleName, n.IsArchived, n.IsActiveLibrary })
                 .FirstOrDefaultAsync(cancellationToken);
             if (topic is null) return Results.NotFound();
 
             var existing = await dbContext.Bookmarks
                 .AsNoTracking()
-                .FirstOrDefaultAsync(b => b.UserId == userId.Value && b.TopicId == topicId, cancellationToken);
+                .FirstOrDefaultAsync(b => b.UserId == userId.Value && b.TopicId == topicId && b.TargetKey == "topic", cancellationToken);
 
-            var isAvailable = await dbContext.Lessons
+            var activeLesson = await dbContext.Lessons
                 .AsNoTracking()
-                .AnyAsync(l => l.TopicId == topicId && l.Status == LessonStatuses.Published && l.IsActivePublished, cancellationToken);
+                .Where(l => l.TopicId == topicId && l.Status == LessonStatuses.Published && l.IsActivePublished)
+                .Select(l => new { l.Revision })
+                .FirstOrDefaultAsync(cancellationToken);
+            var isAvailable = activeLesson is not null && topic.IsActiveLibrary && !topic.IsArchived;
 
             if (existing is not null)
             {
                 return Results.Ok(new BookmarkDto(
                     existing.Id, topic.Id, topic.Name, topic.LearningTrack, topic.ModuleName,
-                    isAvailable ? "Available" : "Coming Soon", existing.CreatedAtUtc));
+                    isAvailable ? "Available" : (topic.IsArchived ? "Archived" : "Unavailable"),
+                    existing.CreatedAtUtc, BookmarkTypes.Topic, null, null, null, existing.LessonRevision,
+                    activeLesson?.Revision, isAvailable, topic.CategoryId));
             }
 
             var bm = new Bookmark
@@ -601,6 +900,9 @@ public static class LearningEndpoints
                 Id = Guid.NewGuid(),
                 UserId = userId.Value,
                 TopicId = topicId,
+                BookmarkType = BookmarkTypes.Topic,
+                TargetKey = "topic",
+                LessonRevision = activeLesson?.Revision,
                 CreatedAtUtc = DateTimeOffset.UtcNow
             };
             dbContext.Bookmarks.Add(bm);
@@ -608,9 +910,33 @@ public static class LearningEndpoints
 
             return Results.Created($"/api/learning/bookmarks/{topicId}", new BookmarkDto(
                 bm.Id, topic.Id, topic.Name, topic.LearningTrack, topic.ModuleName,
-                isAvailable ? "Available" : "Coming Soon", bm.CreatedAtUtc));
+                isAvailable ? "Available" : (topic.IsArchived ? "Archived" : "Unavailable"),
+                bm.CreatedAtUtc, BookmarkTypes.Topic, null, null, null, bm.LessonRevision,
+                activeLesson?.Revision, isAvailable, topic.CategoryId));
         }).RequireAuthorization(AuthPolicies.AuthenticatedUser)
           .WithName("AddBookmark");
+
+        app.MapDelete("/api/learning/bookmarks/item/{bookmarkId:guid}", async (
+            Guid bookmarkId,
+            HttpContext httpContext,
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var userId = httpContext.User.GetUserId();
+            if (userId is null) return Results.Unauthorized();
+
+            var existing = await dbContext.Bookmarks
+                .FirstOrDefaultAsync(b => b.Id == bookmarkId && b.UserId == userId.Value, cancellationToken);
+            if (existing is null)
+            {
+                return Results.NotFound();
+            }
+
+            dbContext.Bookmarks.Remove(existing);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return Results.NoContent();
+        }).RequireAuthorization(AuthPolicies.AuthenticatedUser)
+          .WithName("RemoveBookmarkById");
 
         app.MapDelete("/api/learning/bookmarks/{topicId}", async (
             string topicId,
@@ -622,7 +948,7 @@ public static class LearningEndpoints
             if (userId is null) return Results.Unauthorized();
 
             var existing = await dbContext.Bookmarks
-                .FirstOrDefaultAsync(b => b.UserId == userId.Value && b.TopicId == topicId, cancellationToken);
+                .FirstOrDefaultAsync(b => b.UserId == userId.Value && b.TopicId == topicId && b.TargetKey == "topic", cancellationToken);
             if (existing is not null)
             {
                 dbContext.Bookmarks.Remove(existing);
@@ -1120,12 +1446,39 @@ public static class LearningEndpoints
                 .AsNoTracking()
                 .CountAsync(p => p.UserId == userId.Value && p.Status == TopicProgressStatuses.Completed, cancellationToken);
 
-            var totalPublishedLessons = await dbContext.Lessons
+            var activeCategoriesCount = await dbContext.CatalogNodes
                 .AsNoTracking()
-                .CountAsync(l => l.Status == LessonStatuses.Published && l.IsActivePublished, cancellationToken);
+                .CountAsync(n => n.NodeType == CatalogNodeTypes.Track && n.IsActiveLibrary && !n.IsArchived, cancellationToken);
+
+            var activeTopicsCount = await dbContext.CatalogNodes
+                .AsNoTracking()
+                .CountAsync(n => n.NodeType == CatalogNodeTypes.Topic && n.IsActiveLibrary && !n.IsArchived, cancellationToken);
+
+            var activePublishedTopicIds = await (
+                from l in dbContext.Lessons.AsNoTracking()
+                join t in dbContext.CatalogNodes.AsNoTracking() on l.TopicId equals t.Id
+                where l.Status == LessonStatuses.Published
+                      && l.IsActivePublished
+                      && t.NodeType == CatalogNodeTypes.Topic
+                      && t.IsActiveLibrary
+                      && !t.IsArchived
+                select l.TopicId
+            ).Distinct().ToListAsync(cancellationToken);
+
+            var totalPublishedLessons = activePublishedTopicIds.Count;
+            var activePublishedSet = activePublishedTopicIds.ToHashSet(StringComparer.Ordinal);
+            var activeMasteredCount = masteredSet.Count(id => activePublishedSet.Contains(id));
+
+            var inProgressTopicIds = await dbContext.UserTopicProgress
+                .AsNoTracking()
+                .Where(p => p.UserId == userId.Value && p.Status == TopicProgressStatuses.InProgress)
+                .Select(p => p.TopicId)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+            var topicsInProgressCount = inProgressTopicIds.Count(id => !masteredSet.Contains(id));
 
             var overallPct = totalPublishedLessons > 0
-                ? (int)Math.Round(masteredSet.Count * 100.0 / totalPublishedLessons)
+                ? (int)Math.Round(activeMasteredCount * 100.0 / totalPublishedLessons)
                 : 0;
 
             // Weekly activity (last 7 user-local days).
@@ -1202,7 +1555,10 @@ public static class LearningEndpoints
                 ActiveRoadmaps: activeRoadmaps,
                 PendingRevisions: pendingRevisions.Take(5).ToList(),
                 RecentActivity: recentActivity,
-                Achievements: achievements));
+                Achievements: achievements,
+                ActiveCategories: activeCategoriesCount,
+                ActiveTopics: activeTopicsCount,
+                TopicsInProgress: topicsInProgressCount));
         }).RequireAuthorization(AuthPolicies.AuthenticatedUser)
           .WithName("GetLearningDashboard");
 
@@ -1545,4 +1901,76 @@ public static class LearningEndpoints
         ActivityTypes.RevisionCompleted => "Completed a spaced revision",
         _ => activityType
     };
+
+    private static string? ResolveActiveSectionTitle(string documentJson, string? difficultyLevel, string sectionId)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(documentJson);
+            if (!doc.RootElement.TryGetProperty("levels", out var levelsEl) || levelsEl.ValueKind != System.Text.Json.JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            foreach (var lvl in levelsEl.EnumerateArray())
+            {
+                if (lvl.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                var lvlName = lvl.TryGetProperty("level", out var lp) ? lp.GetString() : null;
+                if (!string.IsNullOrEmpty(difficultyLevel) && !string.Equals(lvlName, difficultyLevel, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!lvl.TryGetProperty("sections", out var secs) || secs.ValueKind != System.Text.Json.JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (var sec in secs.EnumerateArray())
+                {
+                    if (sec.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                    var sid = sec.TryGetProperty("id", out var sip) ? sip.GetString() : null;
+                    if (string.Equals(sid, sectionId, StringComparison.Ordinal))
+                    {
+                        return sec.TryGetProperty("title", out var tp) ? tp.GetString() ?? sid : sid;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore malformed JSON gracefully
+        }
+
+        return null;
+    }
+
+    private static int CountLevelSections(string documentJson, string difficultyLevel)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(documentJson);
+            if (!doc.RootElement.TryGetProperty("levels", out var levelsEl) || levelsEl.ValueKind != System.Text.Json.JsonValueKind.Array)
+            {
+                return 0;
+            }
+
+            foreach (var lvl in levelsEl.EnumerateArray())
+            {
+                if (lvl.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                var lvlName = lvl.TryGetProperty("level", out var lp) ? lp.GetString() : null;
+                if (!string.Equals(lvlName, difficultyLevel, StringComparison.OrdinalIgnoreCase)) continue;
+                if (lvl.TryGetProperty("sections", out var secs) && secs.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    return secs.GetArrayLength();
+                }
+            }
+        }
+        catch
+        {
+            // Ignore malformed JSON gracefully
+        }
+
+        return 0;
+    }
 }

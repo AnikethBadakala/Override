@@ -23,6 +23,65 @@ namespace Override.Api.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Override.Api.Data.AdminAuditLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("AdminUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MetadataJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Succeeded");
+
+                    b.Property<int?>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TargetId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("TargetTitle")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("TargetType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AdminUserId");
+
+                    b.HasIndex("CreatedAtUtc");
+
+                    b.HasIndex("TargetType", "TargetId");
+
+                    b.ToTable("admin_audit_logs", "override");
+                });
+
             modelBuilder.Entity("Override.Api.Data.AssessmentAttempt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -87,8 +146,37 @@ namespace Override.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("BookmarkType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasDefaultValue("topic");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DifficultyLevel")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int?>("LessonRevision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SectionId")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("SectionTitle")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("TargetKey")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasDefaultValue("topic");
 
                     b.Property<string>("TopicId")
                         .IsRequired()
@@ -102,7 +190,9 @@ namespace Override.Api.Data.Migrations
 
                     b.HasIndex("TopicId");
 
-                    b.HasIndex("UserId", "TopicId")
+                    b.HasIndex("UserId", "CreatedAtUtc");
+
+                    b.HasIndex("UserId", "TopicId", "TargetKey")
                         .IsUnique();
 
                     b.ToTable("bookmarks", "override");
@@ -118,12 +208,24 @@ namespace Override.Api.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("CategoryId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
 
                     b.Property<string>("DifficultyLabel")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<int>("DisplayOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("ExistingTopicId")
                         .HasMaxLength(100)
@@ -132,8 +234,23 @@ namespace Override.Api.Data.Migrations
                     b.Property<int?>("GlobalModuleOrder")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("IsActiveLibrary")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsArchived")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("IsLearnable")
                         .HasColumnType("boolean");
+
+                    b.Property<bool>("IsLegacy")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("LearningObjectives")
                         .HasColumnType("text");
@@ -184,6 +301,9 @@ namespace Override.Api.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("TagsJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("TopicName")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
@@ -192,6 +312,10 @@ namespace Override.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("DisplayOrder");
 
                     b.HasIndex("Name");
 
@@ -202,6 +326,8 @@ namespace Override.Api.Data.Migrations
                     b.HasIndex("Sequence");
 
                     b.HasIndex("NodeType", "IsLearnable");
+
+                    b.HasIndex("NodeType", "IsActiveLibrary", "IsArchived");
 
                     b.ToTable("catalog_nodes", "override");
                 });
@@ -273,6 +399,107 @@ namespace Override.Api.Data.Migrations
                     b.HasIndex("ImportType", "StartedAtUtc");
 
                     b.ToTable("import_history", "override");
+                });
+
+            modelBuilder.Entity("Override.Api.Data.LearningEngagementDaily", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ActiveSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("DifficultyLevel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateOnly>("EngagementDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("FirstRecordedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("HeartbeatCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("LastRecordedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("LessonRevision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SectionId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("TopicId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EngagementDate");
+
+                    b.HasIndex("TopicId", "EngagementDate");
+
+                    b.HasIndex("UserId", "EngagementDate");
+
+                    b.HasIndex("UserId", "EngagementDate", "TopicId", "DifficultyLevel", "LessonRevision", "SectionId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_learning_engagement_daily_unique");
+
+                    b.ToTable("learning_engagement_daily", "override");
+                });
+
+            modelBuilder.Entity("Override.Api.Data.LearningHeartbeatState", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LastClientSessionId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("LastDifficultyLevel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("LastHeartbeatAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastIdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<int>("LastLessonRevision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LastSectionId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<long>("LastSequence")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("LastTopicId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("learning_heartbeat_states", "override");
                 });
 
             modelBuilder.Entity("Override.Api.Data.Lesson", b =>
@@ -393,6 +620,97 @@ namespace Override.Api.Data.Migrations
                     b.HasIndex("LessonId");
 
                     b.ToTable("lesson_assets", "override");
+                });
+
+            modelBuilder.Entity("Override.Api.Data.LessonSearchEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BodyText")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("CategoryId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("CategoryName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CollectionId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("CollectionName")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("DifficultyLevel")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("EntryType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasDefaultValue("section");
+
+                    b.Property<Guid>("LessonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("LessonRevision")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ObjectivesText")
+                        .HasColumnType("text");
+
+                    b.Property<int>("SearchOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SectionId")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("SectionKind")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SectionTitle")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("TagsText")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TopicDescription")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TopicId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("TopicTitle")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LessonId");
+
+                    b.HasIndex("TopicId");
+
+                    b.HasIndex("TopicId", "DifficultyLevel", "SectionId");
+
+                    b.ToTable("lesson_search_entries", "override");
                 });
 
             modelBuilder.Entity("Override.Api.Data.PersonalNote", b =>
@@ -906,6 +1224,16 @@ namespace Override.Api.Data.Migrations
                     b.ToTable("user_xp_transactions", "override");
                 });
 
+            modelBuilder.Entity("Override.Api.Data.AdminAuditLog", b =>
+                {
+                    b.HasOne("Override.Api.Data.UserProfile", "AdminUser")
+                        .WithMany()
+                        .HasForeignKey("AdminUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("AdminUser");
+                });
+
             modelBuilder.Entity("Override.Api.Data.AssessmentAttempt", b =>
                 {
                     b.HasOne("Override.Api.Data.Lesson", "Lesson")
@@ -991,6 +1319,36 @@ namespace Override.Api.Data.Migrations
                     b.Navigation("ImportedByUser");
                 });
 
+            modelBuilder.Entity("Override.Api.Data.LearningEngagementDaily", b =>
+                {
+                    b.HasOne("Override.Api.Data.CatalogNode", "Topic")
+                        .WithMany()
+                        .HasForeignKey("TopicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Override.Api.Data.UserProfile", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Topic");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Override.Api.Data.LearningHeartbeatState", b =>
+                {
+                    b.HasOne("Override.Api.Data.UserProfile", "User")
+                        .WithOne()
+                        .HasForeignKey("Override.Api.Data.LearningHeartbeatState", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Override.Api.Data.Lesson", b =>
                 {
                     b.HasOne("Override.Api.Data.UserProfile", "PublishedByUser")
@@ -1017,6 +1375,25 @@ namespace Override.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Lesson");
+                });
+
+            modelBuilder.Entity("Override.Api.Data.LessonSearchEntry", b =>
+                {
+                    b.HasOne("Override.Api.Data.Lesson", "Lesson")
+                        .WithMany()
+                        .HasForeignKey("LessonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Override.Api.Data.CatalogNode", "Topic")
+                        .WithMany()
+                        .HasForeignKey("TopicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Lesson");
+
+                    b.Navigation("Topic");
                 });
 
             modelBuilder.Entity("Override.Api.Data.PersonalNote", b =>

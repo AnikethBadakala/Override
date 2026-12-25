@@ -11,9 +11,11 @@ namespace Override.Api.Lessons;
 public static partial class LessonService
 {
     public const long MaxLessonBytes = 5 * 1024 * 1024; // 5 MB safety limit per lesson file
+    public const int MaxBatchFiles = 20;
     public const string SupportedSchemaVersion = "1.0";
+    public const string SupportedSchemaVersionV2 = "2.0";
 
-    private static readonly JsonDocumentOptions SafeJsonOptions = new()
+    internal static readonly JsonDocumentOptions SafeJsonOptions = new()
     {
         AllowTrailingCommas = false,
         CommentHandling = JsonCommentHandling.Disallow,
@@ -26,18 +28,18 @@ public static partial class LessonService
         "prerequisiteIds", "coveredSubtopicIds", "sources", "levels"
     };
 
-    private static readonly HashSet<string> AllowedLevels = new(StringComparer.Ordinal)
+    internal static readonly HashSet<string> AllowedLevels = new(StringComparer.Ordinal)
     {
         "beginner", "intermediate", "advanced"
     };
 
-    private static readonly HashSet<string> AllowedSectionKinds = new(StringComparer.Ordinal)
+    internal static readonly HashSet<string> AllowedSectionKinds = new(StringComparer.Ordinal)
     {
         "what", "why", "how", "examples", "deep-dive",
         "common-mistakes", "practice", "interview", "summary"
     };
 
-    private static readonly HashSet<string> AllowedSimulations = new(StringComparer.Ordinal)
+    internal static readonly HashSet<string> AllowedSimulations = new(StringComparer.Ordinal)
     {
         "cap-partition-v1"
     };
@@ -46,7 +48,7 @@ public static partial class LessonService
     private static partial Regex OvrIdRegex();
 
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._/-]{0,198}$", RegexOptions.CultureInvariant)]
-    private static partial Regex AssetKeyRegex();
+    internal static partial Regex AssetKeyRegex();
 
     /// <summary>
     /// Validates a lesson JSON payload strictly against Content Schema V1.0 and database semantics.
@@ -654,7 +656,55 @@ public static partial class LessonService
             lesson.PublishedAtUtc = now;
             lesson.UpdatedAtUtc = now;
 
+            // Ensure the topic and its owning category/collection are marked active in the Knowledge Library.
+            var topicNode = await dbContext.CatalogNodes
+                .FirstOrDefaultAsync(n => n.Id == lesson.TopicId, cancellationToken);
+            if (topicNode is not null)
+            {
+                topicNode.IsActiveLibrary = true;
+                topicNode.IsArchived = false;
+                topicNode.UpdatedAtUtc = now;
+
+                if (!string.IsNullOrEmpty(topicNode.ParentId))
+                {
+                    var parentNode = await dbContext.CatalogNodes
+                        .FirstOrDefaultAsync(n => n.Id == topicNode.ParentId, cancellationToken);
+                    if (parentNode is not null)
+                    {
+                        parentNode.IsActiveLibrary = true;
+                        parentNode.IsArchived = false;
+                        parentNode.UpdatedAtUtc = now;
+
+                        if (!string.IsNullOrEmpty(parentNode.ParentId)
+                            && !string.Equals(parentNode.NodeType, CatalogNodeTypes.Track, StringComparison.Ordinal))
+                        {
+                            var grandParent = await dbContext.CatalogNodes
+                                .FirstOrDefaultAsync(n => n.Id == parentNode.ParentId, cancellationToken);
+                            if (grandParent is not null
+                                && string.Equals(grandParent.NodeType, CatalogNodeTypes.Track, StringComparison.Ordinal))
+                            {
+                                grandParent.IsActiveLibrary = true;
+                                grandParent.IsArchived = false;
+                                grandParent.UpdatedAtUtc = now;
+                                if (string.IsNullOrEmpty(topicNode.CategoryId))
+                                {
+                                    topicNode.CategoryId = grandParent.Id;
+                                }
+                            }
+                        }
+                        else if (string.Equals(parentNode.NodeType, CatalogNodeTypes.Track, StringComparison.Ordinal)
+                                 && string.IsNullOrEmpty(topicNode.CategoryId))
+                        {
+                            topicNode.CategoryId = parentNode.Id;
+                        }
+                    }
+                }
+            }
+
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            // Synchronize full-content search index for this topic with the newly published revision.
+            await Override.Api.Search.SearchService.SyncTopicAsync(dbContext, lesson.TopicId, cancellationToken, saveChanges: true);
 
             if (transaction is not null)
             {
@@ -757,7 +807,7 @@ public static partial class LessonService
         }
     }
 
-    private static void ValidateBlock(
+    internal static void ValidateBlock(
         JsonElement blk,
         string path,
         HashSet<string> seenBlockIds,
@@ -878,7 +928,7 @@ public static partial class LessonService
         }
     }
 
-    private static void ValidateQuestion(
+    internal static void ValidateQuestion(
         JsonElement qEl,
         string path,
         HashSet<string> seenQuestionIds,
@@ -909,7 +959,7 @@ public static partial class LessonService
         RequireNonEmptyString(qEl, "explanation", path, errors);
     }
 
-    private static void ValidateExactKeys(
+    internal static void ValidateExactKeys(
         JsonElement obj,
         IEnumerable<string> allowedKeys,
         string path,
@@ -925,7 +975,7 @@ public static partial class LessonService
         }
     }
 
-    private static string? RequireNonEmptyString(JsonElement obj, string propName, string path, List<string> errors)
+    internal static string? RequireNonEmptyString(JsonElement obj, string propName, string path, List<string> errors)
     {
         if (!obj.TryGetProperty(propName, out var el))
         {
@@ -949,7 +999,7 @@ public static partial class LessonService
         return val;
     }
 
-    private static int? RequireInt(
+    internal static int? RequireInt(
         JsonElement obj,
         string propName,
         string path,
@@ -982,7 +1032,7 @@ public static partial class LessonService
         return val;
     }
 
-    private static bool TryGetArray(
+    internal static bool TryGetArray(
         JsonElement obj,
         string propName,
         string path,
@@ -1017,7 +1067,7 @@ public static partial class LessonService
         return true;
     }
 
-    private static List<string> ValidateStringArray(
+    internal static List<string> ValidateStringArray(
         JsonElement obj,
         string propName,
         string path,
@@ -1103,10 +1153,10 @@ public static partial class LessonService
         }
     }
 
-    private static string ComputeSha256Hex(string input) =>
+    internal static string ComputeSha256Hex(string input) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
 
-    private static async Task RecordLessonHistoryAsync(
+    internal static async Task RecordLessonHistoryAsync(
         OverrideDbContext dbContext,
         string sourceName,
         string? contentHash,

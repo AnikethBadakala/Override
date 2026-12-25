@@ -17,6 +17,7 @@ import type {
   CurrentUser,
   HealthResponse,
   ImportHistoryItem,
+  LessonImportOutcomeItem,
   LearnerCatalogStats,
   LearnerLessonResponse,
   PagedResponse,
@@ -38,6 +39,12 @@ import type {
   TopicProgressDetail,
   TopicProgressSummary,
   TopicSuggestionItem,
+  AdminCategoryItem,
+  AdminCollectionItem,
+  AdminTopicItem,
+  LibraryOverview,
+  LibraryTopicCard,
+  V2LessonValidationItem,
 } from '../types';
 
 // In production, default to same-origin relative requests (proxied by Cloudflare Pages Function /api/*).
@@ -732,5 +739,512 @@ export function reviewAdminSuggestion(
       method: 'PATCH',
       body: { status, adminNotes: adminNotes ?? null },
     },
+  );
+}
+
+// =========================================================
+// Independent Knowledge Library APIs (V2.0)
+// =========================================================
+
+export function fetchLibraryOverview(signal?: AbortSignal): Promise<LibraryOverview> {
+  return requestJson<LibraryOverview>('/api/library/overview', { signal });
+}
+
+export function fetchLibraryTopics(
+  params: {
+    q?: string;
+    categoryId?: string;
+    collectionId?: string;
+    tag?: string;
+    sort?: 'order' | 'recent' | 'updated';
+    page?: number;
+    pageSize?: number;
+  } = {},
+  signal?: AbortSignal,
+): Promise<PagedResponse<LibraryTopicCard>> {
+  return requestJson<PagedResponse<LibraryTopicCard>>(
+    `/api/library/topics${buildQuery({
+      q: params.q,
+      categoryId: params.categoryId,
+      collectionId: params.collectionId,
+      tag: params.tag,
+      sort: params.sort,
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 24,
+    })}`,
+    { signal },
+  );
+}
+
+export function fetchAdminCategories(
+  includeArchived = false,
+  signal?: AbortSignal,
+): Promise<AdminCategoryItem[]> {
+  return requestJson<AdminCategoryItem[]>(
+    `/api/admin/categories${buildQuery({ includeArchived: includeArchived ? 'true' : undefined })}`,
+    { signal },
+  );
+}
+
+export function createAdminCategory(payload: {
+  name: string;
+  description?: string | null;
+  displayOrder?: number;
+}): Promise<AdminCategoryItem> {
+  return requestJson<AdminCategoryItem>('/api/admin/categories', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateAdminCategory(
+  id: string,
+  payload: { name: string; description?: string | null; displayOrder?: number },
+): Promise<AdminCategoryItem> {
+  return requestJson<AdminCategoryItem>(`/api/admin/categories/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export function reorderAdminCategories(orderedIds: string[]): Promise<void> {
+  return requestJson<void>('/api/admin/categories/reorder', {
+    method: 'POST',
+    body: { orderedIds },
+  });
+}
+
+export function archiveAdminCategory(
+  id: string,
+  isArchived: boolean,
+  confirm = false,
+): Promise<{ id: string; isArchived: boolean }> {
+  return requestJson(`/api/admin/categories/${encodeURIComponent(id)}/archive`, {
+    method: 'PATCH',
+    body: { isArchived, confirm },
+  });
+}
+
+export function fetchAdminCollections(
+  params: { categoryId?: string; includeArchived?: boolean } = {},
+  signal?: AbortSignal,
+): Promise<AdminCollectionItem[]> {
+  return requestJson<AdminCollectionItem[]>(
+    `/api/admin/collections${buildQuery({
+      categoryId: params.categoryId,
+      includeArchived: params.includeArchived ? 'true' : undefined,
+    })}`,
+    { signal },
+  );
+}
+
+export function createAdminCollection(payload: {
+  categoryId: string;
+  name: string;
+  description?: string | null;
+  displayOrder?: number;
+}): Promise<AdminCollectionItem> {
+  return requestJson<AdminCollectionItem>('/api/admin/collections', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateAdminCollection(
+  id: string,
+  payload: { categoryId: string; name: string; description?: string | null; displayOrder?: number },
+): Promise<AdminCollectionItem> {
+  return requestJson<AdminCollectionItem>(`/api/admin/collections/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export function reorderAdminCollections(orderedIds: string[]): Promise<void> {
+  return requestJson<void>('/api/admin/collections/reorder', {
+    method: 'POST',
+    body: { orderedIds },
+  });
+}
+
+export function archiveAdminCollection(
+  id: string,
+  isArchived: boolean,
+  confirm = false,
+): Promise<{ id: string; isArchived: boolean }> {
+  return requestJson(`/api/admin/collections/${encodeURIComponent(id)}/archive`, {
+    method: 'PATCH',
+    body: { isArchived, confirm },
+  });
+}
+
+export function fetchAdminTopics(
+  params: {
+    search?: string;
+    categoryId?: string;
+    collectionId?: string;
+    includeArchived?: boolean;
+    page?: number;
+    pageSize?: number;
+  } = {},
+  signal?: AbortSignal,
+): Promise<PagedResponse<AdminTopicItem>> {
+  return requestJson<PagedResponse<AdminTopicItem>>(
+    `/api/admin/topics${buildQuery({
+      search: params.search,
+      categoryId: params.categoryId,
+      collectionId: params.collectionId,
+      includeArchived: params.includeArchived ? 'true' : undefined,
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 50,
+    })}`,
+    { signal },
+  );
+}
+
+export function createAdminTopic(payload: {
+  categoryId: string;
+  collectionId?: string | null;
+  title: string;
+  description?: string | null;
+  tags?: string[];
+  displayOrder?: number;
+}): Promise<{ topic: AdminTopicItem; duplicateWarning: string | null }> {
+  return requestJson('/api/admin/topics', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateAdminTopic(
+  id: string,
+  payload: {
+    categoryId: string;
+    collectionId?: string | null;
+    title: string;
+    description?: string | null;
+    tags?: string[];
+    displayOrder?: number;
+  },
+): Promise<AdminTopicItem> {
+  return requestJson<AdminTopicItem>(`/api/admin/topics/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
+export function reorderAdminTopics(orderedIds: string[]): Promise<void> {
+  return requestJson<void>('/api/admin/topics/reorder', {
+    method: 'POST',
+    body: { orderedIds },
+  });
+}
+
+export function archiveAdminTopic(
+  id: string,
+  isArchived: boolean,
+): Promise<{ id: string; isArchived: boolean }> {
+  return requestJson(`/api/admin/topics/${encodeURIComponent(id)}/archive`, {
+    method: 'PATCH',
+    body: { isArchived },
+  });
+}
+
+export async function validateLessonFilesV2(
+  files: File[],
+  targetTopicId?: string,
+): Promise<{ results: V2LessonValidationItem[] }> {
+  const form = new FormData();
+  for (const file of files) {
+    form.append('files', file);
+  }
+  if (targetTopicId) {
+    form.append('targetTopicId', targetTopicId);
+  }
+  const { data } = await requestFormData<{ results: V2LessonValidationItem[] }>(
+    '/api/admin/lessons/v2/validate',
+    form,
+  );
+  return data;
+}
+
+export async function importNewTopicsV2(
+  files: File[],
+  categoryId: string,
+  collectionId: string | null,
+  confirmDuplicate: boolean,
+): Promise<BulkLessonImportResponse> {
+  const form = new FormData();
+  for (const file of files) {
+    form.append('files', file);
+  }
+  form.append('categoryId', categoryId);
+  if (collectionId) {
+    form.append('collectionId', collectionId);
+  }
+  form.append('confirmDuplicate', String(confirmDuplicate));
+  const { data } = await requestFormData<BulkLessonImportResponse>(
+    '/api/admin/lessons/v2/import-new',
+    form,
+  );
+  return data;
+}
+
+export async function importTopicRevisionV2(
+  file: File,
+  topicId: string,
+): Promise<{ status: number; data: LessonImportOutcomeItem }> {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('topicId', topicId);
+  return requestFormData<LessonImportOutcomeItem>(
+    '/api/admin/lessons/v2/import-revision',
+    form,
+  );
+}
+
+// =========================================================
+// Global Search, Enhanced Bookmarks, Lifecycle, Analytics APIs
+// =========================================================
+
+export function globalSearch(
+  params: {
+    q: string;
+    categoryId?: string;
+    difficulty?: string;
+    page?: number;
+    pageSize?: number;
+  },
+  signal?: AbortSignal,
+): Promise<import('../types').GlobalSearchResponse> {
+  return requestJson(
+    `/api/search${buildQuery({
+      q: params.q,
+      categoryId: params.categoryId,
+      difficulty: params.difficulty,
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 12,
+    })}`,
+    { signal },
+  );
+}
+
+export function fetchBookmarksFiltered(
+  params: {
+    q?: string;
+    categoryId?: string;
+    difficulty?: string;
+    type?: string;
+    sort?: 'recent' | 'alpha';
+  } = {},
+  signal?: AbortSignal,
+): Promise<import('../types').BookmarkItem[]> {
+  return requestJson(
+    `/api/learning/bookmarks${buildQuery({
+      q: params.q,
+      categoryId: params.categoryId,
+      difficulty: params.difficulty,
+      type: params.type,
+      sort: params.sort,
+    })}`,
+    { signal },
+  );
+}
+
+export function createBookmarkEntry(payload: {
+  topicId: string;
+  bookmarkType: 'topic' | 'difficulty' | 'section';
+  difficultyLevel?: string | null;
+  sectionId?: string | null;
+  sectionTitle?: string | null;
+  lessonRevision?: number | null;
+}): Promise<import('../types').BookmarkItem> {
+  return requestJson('/api/learning/bookmarks', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function removeBookmarkById(bookmarkId: string): Promise<void> {
+  return requestJson<void>(`/api/learning/bookmarks/item/${encodeURIComponent(bookmarkId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function fetchTopicDependencies(
+  topicId: string,
+  signal?: AbortSignal,
+): Promise<import('../types').ContentDependencySummary> {
+  return requestJson(`/api/admin/topics/${encodeURIComponent(topicId)}/dependencies`, { signal });
+}
+
+export function fetchLessonDependencies(
+  lessonId: string,
+  signal?: AbortSignal,
+): Promise<import('../types').ContentDependencySummary> {
+  return requestJson(`/api/admin/lessons/${encodeURIComponent(lessonId)}/dependencies`, { signal });
+}
+
+export function unpublishAdminLesson(
+  lessonId: string,
+  reason?: string,
+): Promise<{ id: string; topicId: string; revision: number; status: string; isActivePublished: boolean }> {
+  return requestJson(`/api/admin/lessons/${encodeURIComponent(lessonId)}/unpublish`, {
+    method: 'POST',
+    body: { reason: reason || null },
+  });
+}
+
+export function deleteAdminLesson(lessonId: string, reason?: string): Promise<void> {
+  return requestJson<void>(
+    `/api/admin/lessons/${encodeURIComponent(lessonId)}${buildQuery({ reason })}`,
+    { method: 'DELETE' },
+  );
+}
+
+export function restoreAdminTopic(
+  topicId: string,
+  reason?: string,
+): Promise<{ id: string; isArchived: boolean; isActiveLibrary: boolean }> {
+  return requestJson(`/api/admin/topics/${encodeURIComponent(topicId)}/restore`, {
+    method: 'POST',
+    body: { reason: reason || null },
+  });
+}
+
+export function deleteAdminTopicPermanent(
+  topicId: string,
+  confirmTitle: string,
+  reason?: string,
+): Promise<void> {
+  return requestJson<void>(
+    `/api/admin/topics/${encodeURIComponent(topicId)}${buildQuery({ confirmTitle, reason })}`,
+    { method: 'DELETE' },
+  );
+}
+
+export function fetchAdminAuditLogs(
+  params: { targetType?: string; action?: string; page?: number; pageSize?: number } = {},
+  signal?: AbortSignal,
+): Promise<PagedResponse<import('../types').AdminAuditLogItem>> {
+  return requestJson(
+    `/api/admin/audit-logs${buildQuery({
+      targetType: params.targetType,
+      action: params.action,
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 25,
+    })}`,
+    { signal },
+  );
+}
+
+export function rebuildSearchIndex(): Promise<{ indexedEntries: number; rebuiltAtUtc: string }> {
+  return requestJson('/api/admin/search/reindex', { method: 'POST' });
+}
+
+export function sendEngagementHeartbeat(payload: {
+  clientSessionId: string;
+  sequence: number;
+  topicId: string;
+  difficultyLevel: string;
+  lessonRevision: number;
+  sectionId: string;
+}): Promise<import('../types').EngagementHeartbeatResponse> {
+  return requestJson('/api/learning/engagement/heartbeat', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function fetchAdminAnalyticsOverview(
+  params: { range?: string; from?: string; to?: string } = {},
+  signal?: AbortSignal,
+): Promise<import('../types').AdminAnalyticsOverview> {
+  return requestJson(
+    `/api/admin/analytics/overview${buildQuery({
+      range: params.range ?? '30d',
+      from: params.from,
+      to: params.to,
+    })}`,
+    { signal },
+  );
+}
+
+export function fetchAdminAnalyticsLearners(
+  params: { q?: string; role?: string; status?: string; sort?: string; page?: number; pageSize?: number } = {},
+  signal?: AbortSignal,
+): Promise<PagedResponse<import('../types').AdminLearnerSummary>> {
+  return requestJson(
+    `/api/admin/analytics/learners${buildQuery({
+      q: params.q,
+      role: params.role,
+      status: params.status,
+      sort: params.sort,
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 20,
+    })}`,
+    { signal },
+  );
+}
+
+export function fetchAdminAnalyticsLearnerDetail(
+  userId: string,
+  params: { range?: string; from?: string; to?: string } = {},
+  signal?: AbortSignal,
+): Promise<import('../types').AdminLearnerDetail> {
+  return requestJson(
+    `/api/admin/analytics/learners/${encodeURIComponent(userId)}${buildQuery({
+      range: params.range ?? '30d',
+      from: params.from,
+      to: params.to,
+    })}`,
+    { signal },
+  );
+}
+
+export function fetchAdminAnalyticsTopics(
+  params: { q?: string; sort?: string; range?: string; from?: string; to?: string; page?: number; pageSize?: number } = {},
+  signal?: AbortSignal,
+): Promise<PagedResponse<import('../types').AdminTopicAnalytics>> {
+  return requestJson(
+    `/api/admin/analytics/topics${buildQuery({
+      q: params.q,
+      sort: params.sort,
+      range: params.range ?? '30d',
+      from: params.from,
+      to: params.to,
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 20,
+    })}`,
+    { signal },
+  );
+}
+
+export function fetchAdminAnalyticsTopicRankings(
+  params: { range?: string; from?: string; to?: string } = {},
+  signal?: AbortSignal,
+): Promise<import('../types').AdminTopicRankings> {
+  return requestJson(
+    `/api/admin/analytics/topics/rankings${buildQuery({
+      range: params.range ?? '30d',
+      from: params.from,
+      to: params.to,
+    })}`,
+    { signal },
+  );
+}
+
+export function fetchAdminAnalyticsTopicSections(
+  topicId: string,
+  params: { range?: string; from?: string; to?: string } = {},
+  signal?: AbortSignal,
+): Promise<import('../types').SectionEngagementItem[]> {
+  return requestJson(
+    `/api/admin/analytics/topics/${encodeURIComponent(topicId)}/sections${buildQuery({
+      range: params.range ?? '30d',
+      from: params.from,
+      to: params.to,
+    })}`,
+    { signal },
   );
 }

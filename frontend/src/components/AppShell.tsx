@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
+  Bookmark,
   BookOpen,
   Code2,
   Flame,
@@ -29,6 +30,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, adminOnly: false },
   { to: '/library', label: 'Library', icon: BookOpen, end: false, adminOnly: false },
   { to: '/workspace', label: 'Learning Workspace', icon: Code2, end: false, adminOnly: false },
+  { to: '/bookmarks', label: 'Bookmarks', icon: Bookmark, end: false, adminOnly: false },
   { to: '/my-learning', label: 'My Learning', icon: GraduationCap, end: false, adminOnly: false },
   { to: '/admin', label: 'Admin', icon: ShieldCheck, end: false, adminOnly: true },
 ] as const;
@@ -110,8 +112,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               src="/logo.png"
               className="brand-logo"
               alt=""
-              width={34}
-              height={34}
+              width={42}
+              height={42}
               aria-hidden="true"
             />
             <div className="brand-copy">

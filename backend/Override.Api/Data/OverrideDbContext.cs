@@ -38,6 +38,14 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
 
     // Administration
     public DbSet<ImportHistory> ImportHistory => Set<ImportHistory>();
+    public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
+
+    // Search Index
+    public DbSet<LessonSearchEntry> LessonSearchEntries => Set<LessonSearchEntry>();
+
+    // Learning Engagement Tracking
+    public DbSet<LearningEngagementDaily> LearningEngagementDaily => Set<LearningEngagementDaily>();
+    public DbSet<LearningHeartbeatState> LearningHeartbeatStates => Set<LearningHeartbeatState>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -118,10 +126,19 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
                 .HasForeignKey(x => x.ParentId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            entity.Property(x => x.TagsJson).HasColumnType("jsonb");
+            entity.Property(x => x.IsActiveLibrary).HasDefaultValue(false).IsRequired();
+            entity.Property(x => x.IsArchived).HasDefaultValue(false).IsRequired();
+            entity.Property(x => x.IsLegacy).HasDefaultValue(false).IsRequired();
+            entity.Property(x => x.DisplayOrder).HasDefaultValue(0).IsRequired();
+
             entity.HasIndex(x => x.ParentId);
             entity.HasIndex(x => x.NodeType);
             entity.HasIndex(x => x.Sequence);
             entity.HasIndex(x => new { x.NodeType, x.IsLearnable });
+            entity.HasIndex(x => new { x.NodeType, x.IsActiveLibrary, x.IsArchived });
+            entity.HasIndex(x => x.CategoryId);
+            entity.HasIndex(x => x.DisplayOrder);
             entity.HasIndex(x => x.Name);
         });
 
@@ -311,6 +328,9 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
             entity.ToTable("bookmarks");
             entity.HasKey(x => x.Id);
 
+            entity.Property(x => x.BookmarkType).HasDefaultValue(BookmarkTypes.Topic).IsRequired();
+            entity.Property(x => x.TargetKey).HasDefaultValue("topic").IsRequired();
+
             entity.HasOne(x => x.User)
                 .WithMany()
                 .HasForeignKey(x => x.UserId)
@@ -321,7 +341,8 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
                 .HasForeignKey(x => x.TopicId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            entity.HasIndex(x => new { x.UserId, x.TopicId }).IsUnique();
+            entity.HasIndex(x => new { x.UserId, x.TopicId, x.TargetKey }).IsUnique();
+            entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
         });
 
         modelBuilder.Entity<PersonalNote>(entity =>
@@ -405,6 +426,82 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
                 .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasIndex(x => new { x.ImportType, x.StartedAtUtc });
+        });
+
+        modelBuilder.Entity<LessonSearchEntry>(entity =>
+        {
+            entity.ToTable("lesson_search_entries");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.EntryType).HasDefaultValue(SearchEntryTypes.Section).IsRequired();
+            entity.Property(x => x.TopicTitle).IsRequired();
+            entity.Property(x => x.BodyText).IsRequired();
+
+            entity.HasOne(x => x.Topic)
+                .WithMany()
+                .HasForeignKey(x => x.TopicId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Lesson)
+                .WithMany()
+                .HasForeignKey(x => x.LessonId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => x.TopicId);
+            entity.HasIndex(x => x.LessonId);
+            entity.HasIndex(x => new { x.TopicId, x.DifficultyLevel, x.SectionId });
+        });
+
+        modelBuilder.Entity<AdminAuditLog>(entity =>
+        {
+            entity.ToTable("admin_audit_logs");
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.MetadataJson).HasColumnType("jsonb");
+            entity.Property(x => x.Result).HasDefaultValue("Succeeded").IsRequired();
+
+            entity.HasOne(x => x.AdminUser)
+                .WithMany()
+                .HasForeignKey(x => x.AdminUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(x => x.CreatedAtUtc);
+            entity.HasIndex(x => new { x.TargetType, x.TargetId });
+            entity.HasIndex(x => x.AdminUserId);
+        });
+
+        modelBuilder.Entity<LearningEngagementDaily>(entity =>
+        {
+            entity.ToTable("learning_engagement_daily");
+            entity.HasKey(x => x.Id);
+
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Topic)
+                .WithMany()
+                .HasForeignKey(x => x.TopicId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => new { x.UserId, x.EngagementDate, x.TopicId, x.DifficultyLevel, x.LessonRevision, x.SectionId })
+                .IsUnique()
+                .HasDatabaseName("ix_learning_engagement_daily_unique");
+            entity.HasIndex(x => x.EngagementDate);
+            entity.HasIndex(x => new { x.TopicId, x.EngagementDate });
+            entity.HasIndex(x => new { x.UserId, x.EngagementDate });
+        });
+
+        modelBuilder.Entity<LearningHeartbeatState>(entity =>
+        {
+            entity.ToTable("learning_heartbeat_states");
+            entity.HasKey(x => x.UserId);
+
+            entity.HasOne(x => x.User)
+                .WithOne()
+                .HasForeignKey<LearningHeartbeatState>(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

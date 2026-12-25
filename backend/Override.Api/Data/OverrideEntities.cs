@@ -176,6 +176,28 @@ public sealed class CatalogNode : IHasTimestamps
     /// <summary>False for Source record nodes so they are never treated as learnable topics.</summary>
     public bool IsLearnable { get; set; }
 
+    /// <summary>True for categories, collections, and topics explicitly active in the Knowledge Library.</summary>
+    public bool IsActiveLibrary { get; set; }
+
+    /// <summary>True when archived (soft-hidden from learners while preserving historical records).</summary>
+    public bool IsArchived { get; set; }
+
+    /// <summary>True for nodes imported from legacy Master Catalog V11.</summary>
+    public bool IsLegacy { get; set; }
+
+    /// <summary>Human-readable description for categories, collections, and independent topics.</summary>
+    public string? Description { get; set; }
+
+    /// <summary>Explicit ordering within parent category/collection or root library.</summary>
+    public int DisplayOrder { get; set; }
+
+    /// <summary>JSON array of string tags for independent topics (PostgreSQL jsonb).</summary>
+    public string? TagsJson { get; set; }
+
+    /// <summary>Resolved owning Category (Track) node ID for fast filtering, including topics directly in a category.</summary>
+    [MaxLength(32)]
+    public string? CategoryId { get; set; }
+
     public ICollection<CatalogPrerequisite> Prerequisites { get; set; } = [];
     public ICollection<CatalogPrerequisite> DependentNodes { get; set; } = [];
     public ICollection<Lesson> Lessons { get; set; } = [];
@@ -443,7 +465,35 @@ public sealed class Bookmark
     public string TopicId { get; set; } = string.Empty;
     public CatalogNode Topic { get; set; } = null!;
 
+    /// <summary>Bookmark granularity: topic, difficulty, or section.</summary>
+    [MaxLength(24)]
+    public string BookmarkType { get; set; } = BookmarkTypes.Topic;
+
+    [MaxLength(32)]
+    public string? DifficultyLevel { get; set; }
+
+    [MaxLength(120)]
+    public string? SectionId { get; set; }
+
+    /// <summary>Snapshot of the section title when bookmarked (used if a revision later removes the section).</summary>
+    [MaxLength(500)]
+    public string? SectionTitle { get; set; }
+
+    /// <summary>Lesson revision active at the time the bookmark was created.</summary>
+    public int? LessonRevision { get; set; }
+
+    /// <summary>Normalized uniqueness key per user and topic: "topic", "difficulty:{level}", or "section:{level}:{sectionId}".</summary>
+    [MaxLength(200)]
+    public string TargetKey { get; set; } = "topic";
+
     public DateTimeOffset CreatedAtUtc { get; set; }
+}
+
+public static class BookmarkTypes
+{
+    public const string Topic = "topic";
+    public const string Difficulty = "difficulty";
+    public const string Section = "section";
 }
 
 public sealed class PersonalNote : IHasTimestamps
@@ -572,4 +622,168 @@ public sealed class ImportHistory
 
     public DateTimeOffset StartedAtUtc { get; set; }
     public DateTimeOffset? CompletedAtUtc { get; set; }
+}
+
+// =========================================================
+// Full-Content Search Index
+// =========================================================
+
+public static class SearchEntryTypes
+{
+    public const string Topic = "topic";
+    public const string Section = "section";
+}
+
+public sealed class LessonSearchEntry
+{
+    public Guid Id { get; set; }
+
+    [MaxLength(32)]
+    public string TopicId { get; set; } = string.Empty;
+    public CatalogNode Topic { get; set; } = null!;
+
+    public Guid LessonId { get; set; }
+    public Lesson Lesson { get; set; } = null!;
+
+    public int LessonRevision { get; set; }
+
+    /// <summary>Entry granularity: topic or section.</summary>
+    [MaxLength(24)]
+    public string EntryType { get; set; } = SearchEntryTypes.Section;
+
+    [MaxLength(32)]
+    public string? DifficultyLevel { get; set; }
+
+    [MaxLength(120)]
+    public string? SectionId { get; set; }
+
+    [MaxLength(64)]
+    public string? SectionKind { get; set; }
+
+    [MaxLength(500)]
+    public string? SectionTitle { get; set; }
+
+    [MaxLength(500)]
+    public string TopicTitle { get; set; } = string.Empty;
+
+    public string? TopicDescription { get; set; }
+
+    [MaxLength(32)]
+    public string? CategoryId { get; set; }
+
+    [MaxLength(200)]
+    public string? CategoryName { get; set; }
+
+    [MaxLength(32)]
+    public string? CollectionId { get; set; }
+
+    [MaxLength(300)]
+    public string? CollectionName { get; set; }
+
+    public string? TagsText { get; set; }
+
+    public string? ObjectivesText { get; set; }
+
+    /// <summary>Plain text extracted from searchable lesson content (never includes assessment answer keys or personal notes).</summary>
+    public string BodyText { get; set; } = string.Empty;
+
+    public int SearchOrder { get; set; }
+
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+}
+
+// =========================================================
+// Administrative Audit Log
+// =========================================================
+
+public sealed class AdminAuditLog
+{
+    public Guid Id { get; set; }
+
+    public Guid? AdminUserId { get; set; }
+    public UserProfile? AdminUser { get; set; }
+
+    [MaxLength(64)]
+    public string Action { get; set; } = string.Empty;
+
+    [MaxLength(32)]
+    public string TargetType { get; set; } = string.Empty;
+
+    [MaxLength(120)]
+    public string TargetId { get; set; } = string.Empty;
+
+    [MaxLength(500)]
+    public string? TargetTitle { get; set; }
+
+    public int? Revision { get; set; }
+
+    [MaxLength(32)]
+    public string Result { get; set; } = "Succeeded";
+
+    [MaxLength(1000)]
+    public string? Reason { get; set; }
+
+    public string? MetadataJson { get; set; }
+
+    public DateTimeOffset CreatedAtUtc { get; set; }
+}
+
+// =========================================================
+// Active Learning Engagement Tracking (Aggregated Daily)
+// =========================================================
+
+public sealed class LearningEngagementDaily
+{
+    public Guid Id { get; set; }
+
+    public Guid UserId { get; set; }
+    public UserProfile User { get; set; } = null!;
+
+    public DateOnly EngagementDate { get; set; }
+
+    [MaxLength(32)]
+    public string TopicId { get; set; } = string.Empty;
+    public CatalogNode Topic { get; set; } = null!;
+
+    [MaxLength(32)]
+    public string DifficultyLevel { get; set; } = string.Empty;
+
+    public int LessonRevision { get; set; }
+
+    [MaxLength(120)]
+    public string SectionId { get; set; } = string.Empty;
+
+    public int ActiveSeconds { get; set; }
+
+    public int HeartbeatCount { get; set; }
+
+    public DateTimeOffset FirstRecordedAtUtc { get; set; }
+    public DateTimeOffset LastRecordedAtUtc { get; set; }
+}
+
+public sealed class LearningHeartbeatState
+{
+    public Guid UserId { get; set; }
+    public UserProfile User { get; set; } = null!;
+
+    [MaxLength(64)]
+    public string LastClientSessionId { get; set; } = string.Empty;
+
+    public long LastSequence { get; set; }
+
+    [MaxLength(32)]
+    public string LastTopicId { get; set; } = string.Empty;
+
+    [MaxLength(32)]
+    public string LastDifficultyLevel { get; set; } = string.Empty;
+
+    public int LastLessonRevision { get; set; }
+
+    [MaxLength(120)]
+    public string LastSectionId { get; set; } = string.Empty;
+
+    [MaxLength(160)]
+    public string LastIdempotencyKey { get; set; } = string.Empty;
+
+    public DateTimeOffset LastHeartbeatAtUtc { get; set; }
 }

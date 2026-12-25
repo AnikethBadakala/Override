@@ -1,0 +1,215 @@
+{
+  "schemaVersion": "2.0",
+  "title": "Sample Independent Topic (Schema Validation Fixture)",
+  "description": "Minimal structurally valid Content Schema V2.0 fixture containing all three difficulty levels and valid assessments for automated validation testing. Not intended as production learning content.",
+  "category": "System Design",
+  "collection": "Scalability",
+  "tags": [
+    "sample",
+    "schema-v2",
+    "validation-fixture"
+  ],
+  "sources": [
+    {
+      "name": "OVERRIDE Content Schema V2.0 Specification",
+      "locator": "docs/content-schema-v2/lesson.schema.json"
+    }
+  ],
+  "levels": [
+    {
+      "level": "beginner",
+      "objectives": [
+        "Verify beginner-level structural validity.",
+        "Confirm section and block rendering compatibility."
+      ],
+      "estimatedMinutes": 20,
+      "sections": [
+        {
+          "id": "beg-overview",
+          "kind": "what",
+          "title": "Overview",
+          "blocks": [
+            {
+              "id": "beg-overview-md",
+              "type": "markdown",
+              "text": "Sample beginner markdown block for validating **Content Schema V2.0** import."
+            }
+          ]
+        },
+        {
+          "id": "beg-summary",
+          "kind": "summary",
+          "title": "Summary",
+          "blocks": [
+            {
+              "id": "beg-summary-card",
+              "type": "flashcard",
+              "front": "What schema version is used by independent topics?",
+              "back": "Schema version 2.0."
+            }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 67,
+        "questions": [
+          {
+            "id": "beg-q1",
+            "question": "Which field specifies the V2.0 contract version?",
+            "options": ["schemaVersion", "catalogVersion", "formatId"],
+            "correctIndex": 0,
+            "explanation": "Every V2.0 package sets schemaVersion to \"2.0\"."
+          },
+          {
+            "id": "beg-q2",
+            "question": "Who assigns the permanent topic identifier for a new V2.0 topic?",
+            "options": ["The client browser", "The backend server", "The CSV file"],
+            "correctIndex": 1,
+            "explanation": "The backend assigns permanent topic IDs and revision numbers."
+          },
+          {
+            "id": "beg-q3",
+            "question": "Are catalog IDs required in V2.0 packages?",
+            "options": ["Yes, always", "No, they are not required", "Only for beginner level"],
+            "correctIndex": 1,
+            "explanation": "V2.0 removes mandatory catalogNodeId, topicId, coveredSubtopicIds, and prerequisiteIds."
+          }
+        ]
+      }
+    },
+    {
+      "level": "intermediate",
+      "objectives": [
+        "Verify intermediate-level structural validity.",
+        "Confirm code and diagram block validation rules."
+      ],
+      "estimatedMinutes": 35,
+      "sections": [
+        {
+          "id": "int-example",
+          "kind": "examples",
+          "title": "Configuration Example",
+          "blocks": [
+            {
+              "id": "int-example-code",
+              "type": "code",
+              "language": "json",
+              "code": "{\n  \"schemaVersion\": \"2.0\",\n  \"title\": \"Sample Topic\"\n}",
+              "explanation": "Illustrates the required root version field.",
+              "runInstructions": "Validate with the Admin Import screen."
+            }
+          ]
+        },
+        {
+          "id": "int-flow",
+          "kind": "how",
+          "title": "Import Flow",
+          "blocks": [
+            {
+              "id": "int-flow-mermaid",
+              "type": "mermaid",
+              "diagram": "flowchart LR\n  A[Upload JSON] --> B[Validate]\n  B --> C[Confirm Category]\n  C --> D[Save Draft]",
+              "description": "High-level V2.0 draft import flow."
+            }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 67,
+        "questions": [
+          {
+            "id": "int-q1",
+            "question": "What status does a newly imported V2.0 topic receive?",
+            "options": ["Published", "Draft", "Archived"],
+            "correctIndex": 1,
+            "explanation": "All imports are saved as Draft until explicitly published by an admin."
+          },
+          {
+            "id": "int-q2",
+            "question": "Can multiple sections in the same level share the same section kind?",
+            "options": ["Yes", "No", "Only summary sections"],
+            "correctIndex": 0,
+            "explanation": "Flexible sections allow any count and repeated section kinds."
+          },
+          {
+            "id": "int-q3",
+            "question": "Are section IDs required to be unique globally across unrelated topics?",
+            "options": ["Yes", "No, only within the lesson document", "Only within a category"],
+            "correctIndex": 1,
+            "explanation": "Section IDs are scoped to their lesson document."
+          }
+        ]
+      }
+    },
+    {
+      "level": "advanced",
+      "objectives": [
+        "Verify advanced-level structural validity.",
+        "Confirm exercise, interview, and MCQ block validation rules."
+      ],
+      "estimatedMinutes": 45,
+      "sections": [
+        {
+          "id": "adv-practice",
+          "kind": "practice",
+          "title": "Validation Exercise",
+          "blocks": [
+            {
+              "id": "adv-practice-ex",
+              "type": "exercise",
+              "scenario": "An administrator wants to import a new revision of an existing topic.",
+              "requirements": [
+                "Select Mode B (Update Existing Topic).",
+                "Choose the target topic by its permanent identifier.",
+                "Review the revision diff and save as Draft."
+              ],
+              "hints": [
+                "Do not rely on title matching alone."
+              ],
+              "solution": "Mode B explicitly binds the uploaded V2.0 JSON to the selected topic ID and assigns the next revision number as a Draft."
+            }
+          ]
+        },
+        {
+          "id": "adv-interview",
+          "kind": "interview",
+          "title": "Architecture Check",
+          "blocks": [
+            {
+              "id": "adv-interview-q",
+              "type": "interview",
+              "question": "Why are independent topics not automatically merged when they share concepts?",
+              "answer": "Each topic is a self-contained learning unit with independent sections, assessments, revisions, and learner progress. Overlapping concepts are permitted without cross-topic coupling."
+            }
+          ]
+        }
+      ],
+      "assessment": {
+        "passPercent": 67,
+        "questions": [
+          {
+            "id": "adv-q1",
+            "question": "How many distinct difficulty levels are required in a V2.0 package?",
+            "options": ["1", "2", "3"],
+            "correctIndex": 2,
+            "explanation": "V2.0 requires all three distinct levels: beginner, intermediate, and advanced."
+          },
+          {
+            "id": "adv-q2",
+            "question": "What happens to previously published revisions when a new revision is published?",
+            "options": ["They are deleted", "They are preserved as inactive history", "They are merged"],
+            "correctIndex": 1,
+            "explanation": "Previous revisions and historical assessment records remain preserved."
+          },
+          {
+            "id": "adv-q3",
+            "question": "Where are mandatory assessment answers graded?",
+            "options": ["On the backend server", "In localStorage", "In the browser only"],
+            "correctIndex": 0,
+            "explanation": "Assessments are graded exclusively server-side; correctIndex and explanation are stripped from learner lesson payloads."
+          }
+        ]
+      }
+    }
+  ]
+}

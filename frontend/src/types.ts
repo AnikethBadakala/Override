@@ -481,15 +481,158 @@ export interface LessonLevel {
 }
 
 export interface LessonDocument {
-  schemaVersion: '1.0';
-  topicId: string;
+  schemaVersion: '1.0' | '2.0';
+  topicId?: string;
   title: string;
-  revision: number;
+  description?: string;
+  category?: string;
+  collection?: string;
+  revision?: number;
   tags: string[];
-  prerequisiteIds: string[];
-  coveredSubtopicIds: string[];
+  prerequisiteIds?: string[];
+  coveredSubtopicIds?: string[];
   sources: LessonSource[];
   levels: LessonLevel[];
+}
+
+// =========================================================
+// Independent Knowledge Library Types (V2.0)
+// =========================================================
+
+export interface LibraryCollectionSummary {
+  id: string;
+  categoryId: string;
+  name: string;
+  description: string | null;
+  displayOrder: number;
+  topicCount: number;
+}
+
+export interface LibraryCategorySummary {
+  id: string;
+  name: string;
+  description: string | null;
+  displayOrder: number;
+  collectionCount: number;
+  topicCount: number;
+  collections: LibraryCollectionSummary[];
+}
+
+export interface LibraryOverview {
+  activeCategories: number;
+  activeCollections: number;
+  activePublishedTopics: number;
+  categories: LibraryCategorySummary[];
+  availableTags: string[];
+}
+
+export interface LibraryTopicCard {
+  id: string;
+  title: string;
+  description: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  collectionId: string | null;
+  collectionName: string | null;
+  tags: string[];
+  displayOrder: number;
+  availableLevels: DifficultyLevel[];
+  estimatedMinutes: number | null;
+  publishedRevision: number;
+  progressStatus: 'NotStarted' | 'InProgress' | 'Completed';
+  isMastered: boolean;
+  isBookmarked: boolean;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface AdminCategoryItem {
+  id: string;
+  name: string;
+  description: string | null;
+  displayOrder: number;
+  isArchived: boolean;
+  isLegacy: boolean;
+  collectionCount: number;
+  topicCount: number;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface AdminCollectionItem {
+  id: string;
+  categoryId: string;
+  categoryName: string | null;
+  name: string;
+  description: string | null;
+  displayOrder: number;
+  isArchived: boolean;
+  isLegacy: boolean;
+  topicCount: number;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface AdminTopicItem {
+  id: string;
+  title: string;
+  description: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  collectionId: string | null;
+  collectionName: string | null;
+  tags: string[];
+  displayOrder: number;
+  isArchived: boolean;
+  isLegacy: boolean;
+  availability: string;
+  activePublishedRevision: number | null;
+  draftCount: number;
+  totalRevisions: number;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface DuplicateTopicWarning {
+  topicId: string;
+  title: string;
+  categoryName: string | null;
+  collectionName: string | null;
+}
+
+export interface V2LevelSummary {
+  level: DifficultyLevel;
+  sectionCount: number;
+  estimatedMinutes: number;
+  questionCount: number;
+}
+
+export interface V2LessonValidationSummary {
+  title: string;
+  description: string;
+  suggestedCategory: string | null;
+  suggestedCollection: string | null;
+  tags: string[];
+  schemaVersion: string;
+  levelCount: number;
+  sectionCount: number;
+  blockCount: number;
+  questionCount: number;
+  totalEstimatedMinutes: number;
+  levels: V2LevelSummary[];
+  contentHash: string;
+  currentRevision: number | null;
+  nextRevision: number;
+  identicalRevisionExists: boolean;
+}
+
+export interface V2LessonValidationItem {
+  fileName: string;
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  duplicateWarnings: DuplicateTopicWarning[];
+  summary: V2LessonValidationSummary | null;
 }
 
 // =========================================================
@@ -563,14 +706,270 @@ export interface AssessmentAttemptSummary {
   submittedAtUtc: string;
 }
 
+export type BookmarkType = 'topic' | 'difficulty' | 'section';
+
 export interface BookmarkItem {
   id: string;
   topicId: string;
   topicTitle: string;
+  categoryId?: string | null;
   trackName: string | null;
   moduleName: string | null;
-  availability: AvailabilityStatus;
+  availability: AvailabilityStatus | 'Unavailable' | 'SectionRemoved' | 'Archived';
+  bookmarkType?: BookmarkType;
+  difficultyLevel?: DifficultyLevel | null;
+  sectionId?: string | null;
+  sectionTitle?: string | null;
+  lessonRevision?: number | null;
+  activeRevision?: number | null;
+  sectionAvailable?: boolean;
+  progressStatus?: 'NotStarted' | 'InProgress' | 'Completed';
+  progressPercent?: number;
+  isMastered?: boolean;
   createdAtUtc: string;
+}
+
+// =========================================================
+// Global Search Types
+// =========================================================
+
+export interface SearchSectionMatch {
+  difficultyLevel: DifficultyLevel;
+  sectionId: string;
+  sectionKind: string | null;
+  sectionTitle: string;
+  lessonRevision: number;
+  matchSource: string;
+  snippet: string;
+  score: number;
+}
+
+export interface SearchTopicGroup {
+  topicId: string;
+  topicTitle: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  collectionId: string | null;
+  collectionName: string | null;
+  tags: string[];
+  lessonRevision: number;
+  bestScore: number;
+  topMatchSource: string;
+  snippet: string;
+  matches: SearchSectionMatch[];
+}
+
+export interface GlobalSearchResponse {
+  query: string;
+  groups: SearchTopicGroup[];
+  totalTopics: number;
+  totalMatches: number;
+  page: number;
+  pageSize: number;
+}
+
+// =========================================================
+// Content Lifecycle & Audit Types
+// =========================================================
+
+export interface ContentDependencySummary {
+  targetType: 'Topic' | 'Lesson';
+  targetId: string;
+  title: string;
+  revision: number | null;
+  status: string;
+  affectedLearners: number;
+  topicProgressCount: number;
+  sectionProgressCount: number;
+  assessmentAttemptCount: number;
+  bookmarkCount: number;
+  personalNoteCount: number;
+  revisionScheduleCount: number;
+  roadmapLinkCount: number;
+  engagementRecordCount: number;
+  xpTransactionCount: number;
+  activityRecordCount: number;
+  lessonRevisionCount: number;
+  canPermanentDelete: boolean;
+  blockers: string[];
+}
+
+export interface AdminAuditLogItem {
+  id: string;
+  adminUserId: string | null;
+  adminDisplayName: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  targetTitle: string | null;
+  revision: number | null;
+  result: string;
+  reason: string | null;
+  metadataJson: string | null;
+  createdAtUtc: string;
+}
+
+// =========================================================
+// Engagement Tracking & Admin Analytics Types
+// =========================================================
+
+export interface EngagementHeartbeatResponse {
+  accepted: boolean;
+  recordedSeconds: number;
+  status: string;
+  heartbeatIntervalSeconds: number;
+  inactivityThresholdSeconds: number;
+}
+
+export interface AnalyticsTrendPoint {
+  date: string;
+  recordedSeconds: number;
+  activeLearners: number;
+}
+
+export interface DifficultyDistributionItem {
+  difficultyLevel: string;
+  recordedSeconds: number;
+  uniqueCount: number;
+}
+
+export interface LabelCountItem {
+  label: string;
+  count: number;
+}
+
+export interface AdminAnalyticsOverview {
+  range: string;
+  startDate: string | null;
+  endDate: string | null;
+  totalRegisteredUsers: number;
+  activeLearners: number;
+  dailyActiveLearners: number;
+  weeklyActiveLearners: number;
+  monthlyActiveLearners: number;
+  totalRecordedSeconds: number;
+  hasRecordedTimeData: boolean;
+  avgSecondsPerActiveLearner: number;
+  topicsStarted: number;
+  topicsCompleted: number;
+  topicsMastered: number;
+  sectionsCompleted: number;
+  assessmentsAttempted: number;
+  assessmentsPassed: number;
+  assessmentPassRate: number;
+  dailyTrend: AnalyticsTrendPoint[];
+  difficultyDistribution: DifficultyDistributionItem[];
+  completionDistribution: LabelCountItem[];
+  metricDefinitions: Record<string, string>;
+}
+
+export interface AdminLearnerSummary {
+  userId: string;
+  displayName: string;
+  role: AppRole;
+  isActive: boolean;
+  lastLearningActivityUtc: string | null;
+  totalRecordedSeconds: number;
+  hasRecordedTime: boolean;
+  currentStreak: number;
+  totalXp: number;
+  level: number;
+  topicsStarted: number;
+  topicsCompleted: number;
+  topicsMastered: number;
+  sectionsCompleted: number;
+  assessmentAttempts: number;
+  assessmentPassRate: number;
+  activeRoadmaps: number;
+}
+
+export interface AdminLearnerDetail {
+  userId: string;
+  displayName: string;
+  role: AppRole;
+  isActive: boolean;
+  range: string;
+  dailyRecordedSeconds: number;
+  weeklyRecordedSeconds: number;
+  monthlyRecordedSeconds: number;
+  totalRecordedSecondsInRange: number;
+  activeDaysInRange: number;
+  sectionsCompletedTotal: number;
+  timeByTopic: {
+    topicId: string;
+    topicTitle: string;
+    recordedSeconds: number;
+    lastStudiedAtUtc: string;
+  }[];
+  timeByDifficulty: DifficultyDistributionItem[];
+  topicProgress: {
+    topicId: string;
+    topicTitle: string;
+    difficultyLevel: string;
+    completedRevision: number;
+    currentActiveRevision: number | null;
+    status: string;
+    completedOnCurrentRevision: boolean;
+    lastCompletedAtUtc: string | null;
+    updatedAtUtc: string;
+  }[];
+  recentAssessments: {
+    id: string;
+    topicId: string;
+    topicTitle: string;
+    difficultyLevel: string;
+    lessonRevision: number;
+    scorePercent: number;
+    passPercent: number;
+    passed: boolean;
+    submittedAtUtc: string;
+  }[];
+  timeline: {
+    id: string;
+    activityType: string;
+    label: string;
+    occurredAtUtc: string;
+  }[];
+  roadmapTitles: string[];
+}
+
+export interface AdminTopicAnalytics {
+  topicId: string;
+  title: string;
+  categoryName: string | null;
+  collectionName: string | null;
+  isArchived: boolean;
+  uniqueLearners: number;
+  learnersStarted: number;
+  learnersCompleted: number;
+  learnersMastered: number;
+  totalRecordedSeconds: number;
+  avgSecondsPerLearner: number;
+  bookmarkCount: number;
+  assessmentAttempts: number;
+  assessmentPassRate: number;
+  assessmentFailureRate: number;
+  completionRate: number;
+  beginnerSeconds: number;
+  intermediateSeconds: number;
+  advancedSeconds: number;
+}
+
+export interface AdminTopicRankings {
+  mostStudiedByLearners: AdminTopicAnalytics[];
+  mostStudiedByTime: AdminTopicAnalytics[];
+  mostCompleted: AdminTopicAnalytics[];
+  mostMastered: AdminTopicAnalytics[];
+  mostBookmarked: AdminTopicAnalytics[];
+  highestFailureRate: AdminTopicAnalytics[];
+}
+
+export interface SectionEngagementItem {
+  difficultyLevel: string;
+  sectionId: string;
+  uniqueLearners: number;
+  totalRecordedSeconds: number;
+  completedLearners: number;
 }
 
 export interface PersonalNoteItem {
@@ -698,6 +1097,9 @@ export interface DashboardSummary {
   pendingRevisions: RevisionItem[];
   recentActivity: RecentActivityItem[];
   achievements: AchievementItem[];
+  activeCategories?: number;
+  activeTopics?: number;
+  topicsInProgress?: number;
 }
 
 export interface TopicSuggestionItem {

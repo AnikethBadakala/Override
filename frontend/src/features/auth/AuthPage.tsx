@@ -68,8 +68,8 @@ export function AuthPage() {
             src="/logo.png"
             className="auth-brand-logo"
             alt=""
-            width={38}
-            height={38}
+            width={52}
+            height={52}
             aria-hidden="true"
           />
           <div>
