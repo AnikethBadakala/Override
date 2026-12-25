@@ -5,50 +5,88 @@
 -- PREFLIGHT & BACKUP REQUIREMENTS:
 --   1. Take a verified pg_dump backup (schema + data) before executing in production.
 --   2. Ensure prior migrations (including project-lab-and-content-lifecycle.sql) have been applied.
---   3. Do NOT execute automatically against production; review in staging first.
 --
 -- MIGRATION SAFETY:
 --   - Strictly additive (nullable columns only; no existing data modified or dropped).
 --   - Existing topics retain TopicScope = NULL (never auto-classified).
 --   - Existing bookmarks and search entries remain 100% intact.
 --
--- RECOVERY / ROLLBACK:
---   - Because all columns are nullable and additive, rolling back the application binary
---     does not require dropping columns. If full schema reversal is explicitly approved:
---       DROP INDEX IF EXISTS override."IX_catalog_nodes_TopicScope";
---       ALTER TABLE override.catalog_nodes DROP COLUMN IF EXISTS "TopicScope";
---       ALTER TABLE override.bookmarks DROP COLUMN IF EXISTS "HierarchyPath";
---       ALTER TABLE override.lesson_search_entries DROP COLUMN IF EXISTS "HierarchyPath";
+-- EF CORE MIGRATION HISTORY:
+--   - Authoritative migration ID: 20261225144348_ProjectLabContentLifecycleAndHierarchy
+--   - ProductVersion: 10.0.15
+--   - Recorded ONLY after asserting all Project Lab, Content Lifecycle, and Hierarchical
+--     schema objects are present in override.
 
 BEGIN;
 
 -- 1. Optional topic scope classification (focused | comprehensive | hybrid | NULL)
 ALTER TABLE override.catalog_nodes
-    ADD COLUMN IF NOT EXISTS "TopicScope" varchar(32) NULL;
+    ADD COLUMN IF NOT EXISTS "TopicScope" character varying(32) NULL;
 
 CREATE INDEX IF NOT EXISTS "IX_catalog_nodes_TopicScope"
     ON override.catalog_nodes ("TopicScope");
 
 -- 2. Bookmark hierarchy path snapshot for nested learning sections
 ALTER TABLE override.bookmarks
-    ADD COLUMN IF NOT EXISTS "HierarchyPath" varchar(1000) NULL;
+    ADD COLUMN IF NOT EXISTS "HierarchyPath" character varying(1000) NULL;
 
 -- 3. Search index hierarchy path display for nested learning sections
 ALTER TABLE override.lesson_search_entries
-    ADD COLUMN IF NOT EXISTS "HierarchyPath" varchar(1000) NULL;
+    ADD COLUMN IF NOT EXISTS "HierarchyPath" character varying(1000) NULL;
 
--- Record safe EF migration marker if __EFMigrationsHistory exists
+-- 4. Verify prerequisite schema objects before recording authoritative EF Core migration marker
 DO $$
 BEGIN
-    IF EXISTS (
+    IF NOT EXISTS (
         SELECT 1 FROM information_schema.tables
-        WHERE table_schema = 'override'
-          AND table_name = '__EFMigrationsHistory'
+        WHERE table_schema = 'override' AND table_name = '__EFMigrationsHistory'
     ) THEN
-        INSERT INTO override."__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-        VALUES ('20261225140000_AddHierarchicalKnowledgeLibrary', '9.0.0')
-        ON CONFLICT ("MigrationId") DO NOTHING;
+        RAISE EXCEPTION 'MIGRATION FAILED: override."__EFMigrationsHistory" does not exist.';
     END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'override' AND table_name = 'project_categories'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'override' AND table_name = 'projects'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'override' AND table_name = 'project_revisions'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'override' AND table_name = 'project_packages'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'override' AND table_name = 'project_package_blobs'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'override' AND table_name = 'user_project_enrollments'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'override' AND table_name = 'user_project_task_progress'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'override' AND table_name = 'project_bookmarks'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'override' AND table_name = 'catalog_nodes' AND column_name = 'IsContentDeleted'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'override' AND table_name = 'catalog_nodes' AND column_name = 'TopicScope'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'override' AND table_name = 'bookmarks' AND column_name = 'HierarchyPath'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'override' AND table_name = 'lesson_search_entries' AND column_name = 'HierarchyPath'
+    ) THEN
+        RAISE EXCEPTION 'MIGRATION FAILED: prerequisite Project Lab / Content Lifecycle / Hierarchy objects missing. Run project-lab-and-content-lifecycle.sql first.';
+    END IF;
+
+    INSERT INTO override."__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261225144348_ProjectLabContentLifecycleAndHierarchy', '10.0.15')
+    ON CONFLICT ("MigrationId") DO NOTHING;
 END $$;
 
 COMMIT;
