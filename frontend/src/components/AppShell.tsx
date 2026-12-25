@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   Bookmark,
@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { fetchHealth, fetchLearningDashboard } from '../lib/api';
+import { useAppRefresh } from '../lib/appRefresh';
 import { useAuth } from '../lib/auth';
 import { useTheme } from '../lib/theme';
 import './shell/shell.css';
@@ -38,6 +39,8 @@ const NAV_ITEMS = [
 export function AppShell({ children }: { children: ReactNode }) {
   const { theme, toggleTheme } = useTheme();
   const { appUser, isAdmin, logout } = useAuth();
+  const { isRefreshing, triggerRefresh, registerRefreshTask } = useAppRefresh();
+  const logoRef = useRef<HTMLImageElement>(null);
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -54,6 +57,19 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refreshStreak = useCallback(async (signal?: AbortSignal) => {
+    if (!appUser) {
+      setStreakDays(null);
+      return;
+    }
+    try {
+      const d = await fetchLearningDashboard(signal);
+      setStreakDays(d.currentStreak);
+    } catch {
+      if (!signal?.aborted) setStreakDays(null);
+    }
+  }, [appUser]);
+
   useEffect(() => {
     const controller = new AbortController();
     void checkApi(controller.signal);
@@ -61,18 +77,21 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [checkApi]);
 
   useEffect(() => {
-    if (!appUser) {
-      setStreakDays(null);
-      return;
-    }
     const controller = new AbortController();
-    fetchLearningDashboard(controller.signal)
-      .then((d) => setStreakDays(d.currentStreak))
-      .catch(() => {
-        if (!controller.signal.aborted) setStreakDays(null);
-      });
+    void refreshStreak(controller.signal);
     return () => controller.abort();
-  }, [appUser]);
+  }, [refreshStreak]);
+
+  useEffect(() => {
+    return registerRefreshTask('shell-status', async () => {
+      await Promise.all([checkApi(), refreshStreak()]);
+    });
+  }, [registerRefreshTask, checkApi, refreshStreak]);
+
+  const handleLogoRefresh = () => {
+    const rect = logoRef.current?.getBoundingClientRect() ?? null;
+    void triggerRefresh(rect);
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -108,14 +127,24 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
 
           <div className="brand-mark">
-            <img
-              src="/logo.png"
-              className="brand-logo"
-              alt=""
-              width={42}
-              height={42}
-              aria-hidden="true"
-            />
+            <button
+              type="button"
+              className="brand-refresh-btn"
+              onClick={handleLogoRefresh}
+              disabled={isRefreshing}
+              aria-label="Refresh application"
+              title="Refresh application"
+            >
+              <img
+                ref={logoRef}
+                src="/logo.png"
+                className="brand-logo"
+                alt=""
+                width={42}
+                height={42}
+                aria-hidden="true"
+              />
+            </button>
             <div className="brand-copy">
               <span className="brand-name">OVERRIDE</span>
               <span className="brand-tagline">Surpass Your Limits.</span>

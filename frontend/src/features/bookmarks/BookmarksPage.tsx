@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Bookmark, ExternalLink, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bookmark, ExternalLink, Search, Trash2, X } from 'lucide-react';
 import { fetchBookmarksFiltered, fetchLibraryOverview, removeBookmarkById } from '../../lib/api';
 import type { BookmarkItem, LibraryCategorySummary } from '../../types';
 import { ProgressBar } from '../../components/DashboardWidgets';
@@ -11,6 +11,18 @@ const TYPE_LABELS: Record<string, string> = {
   difficulty: 'Difficulty Level',
   section: 'Section',
 };
+
+const PROGRESS_LABELS: Record<string, string> = {
+  NotStarted: 'Not Started',
+  InProgress: 'In Progress',
+  Completed: 'Completed',
+  Mastered: 'Mastered',
+};
+
+function formatProgressStatus(status?: string | null): string {
+  if (!status) return 'Not Started';
+  return PROGRESS_LABELS[status] ?? status.replace(/([a-z])([A-Z])/g, '$1 $2');
+}
 
 export function BookmarksPage() {
   const [items, setItems] = useState<BookmarkItem[]>([]);
@@ -116,9 +128,9 @@ export function BookmarksPage() {
         </span>
       </div>
 
-      <div className="bento-card" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem', alignItems: 'center' }}>
-        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', gridColumn: 'span 1' }}>
-          <Search size={15} style={{ position: 'absolute', left: '0.75rem', color: 'var(--color-text-muted)' }} aria-hidden="true" />
+      <div className="bento-card filter-toolbar">
+        <div className="search-control">
+          <Search size={16} className="search-control-icon" aria-hidden="true" />
           <input
             type="search"
             value={query}
@@ -126,8 +138,17 @@ export function BookmarksPage() {
             placeholder="Search bookmarks..."
             aria-label="Search bookmarks"
             className="form-input"
-            style={{ width: '100%', paddingLeft: '2.1rem' }}
           />
+          {query.length > 0 ? (
+            <button
+              type="button"
+              className="search-control-clear"
+              onClick={() => setQuery('')}
+              aria-label="Clear bookmark search"
+            >
+              <X size={13} />
+            </button>
+          ) : null}
         </div>
 
         <select className="form-input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} aria-label="Filter by category">
@@ -194,15 +215,15 @@ export function BookmarksPage() {
           }
         />
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1rem' }}>
+        <div className="bookmarks-grid">
           {items.map((bm) => {
             const unavailable = bm.availability !== 'Available';
             const bmType = bm.bookmarkType ?? 'topic';
             const typeLabel = TYPE_LABELS[bmType] ?? 'Topic';
 
             return (
-              <article key={bm.id} className="bento-card" style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <article key={bm.id} className="bento-card bookmark-card">
+                <div className="bookmark-card-top">
                   <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                     <span className="badge badge-lavender">{typeLabel}</span>
                     {bm.difficultyLevel ? (
@@ -224,14 +245,14 @@ export function BookmarksPage() {
                   ) : null}
                 </div>
 
-                <div>
+                <div className="bookmark-card-body">
                   <h2 style={{ fontSize: '1.05rem', margin: 0 }}>{bm.topicTitle}</h2>
-                  <p style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)', marginTop: '0.2rem' }}>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
                     {bm.trackName ?? 'Uncategorized'}
                     {bm.moduleName ? ` · ${bm.moduleName}` : ''}
                   </p>
                   {bm.sectionTitle ? (
-                    <p style={{ fontSize: '0.85rem', marginTop: '0.35rem', fontWeight: 600 }}>
+                    <p style={{ fontSize: '0.85rem', marginTop: '0.25rem', fontWeight: 600 }}>
                       Section: {bm.sectionTitle}
                     </p>
                   ) : null}
@@ -244,10 +265,11 @@ export function BookmarksPage() {
                       alignItems: 'flex-start',
                       gap: '0.45rem',
                       fontSize: '0.78rem',
-                      padding: '0.55rem 0.65rem',
+                      padding: '0.6rem 0.72rem',
                       borderRadius: 'var(--radius-md)',
                       background: 'var(--color-warning-bg)',
                       color: 'var(--color-warning)',
+                      border: '1px solid rgba(194, 65, 12, 0.2)',
                     }}
                   >
                     <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -260,16 +282,16 @@ export function BookmarksPage() {
                     </span>
                   </div>
                 ) : (
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', marginBottom: '0.25rem', color: 'var(--color-text-secondary)' }}>
-                      <span>Progress ({bm.progressStatus ?? 'NotStarted'})</span>
-                      <span>{bm.progressPercent ?? 0}%</span>
+                  <div className="bookmark-card-progress">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', fontWeight: 600, marginBottom: '0.35rem', color: 'var(--color-text-secondary)' }}>
+                      <span>{formatProgressStatus(bm.progressStatus)}</span>
+                      <span className="tabular-nums">{bm.progressPercent ?? 0}%</span>
                     </div>
                     <ProgressBar value={bm.progressPercent ?? 0} tone="mint" size="sm" label="Bookmark learning progress" />
                   </div>
                 )}
 
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: '0.4rem', borderTop: '1px solid var(--color-border)' }}>
+                <div className="bookmark-card-footer">
                   <span style={{ fontSize: '0.74rem', color: 'var(--color-text-muted)' }}>
                     Saved {new Date(bm.createdAtUtc).toLocaleDateString()}
                   </span>

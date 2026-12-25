@@ -268,6 +268,7 @@
   flex: 1;
   min-width: 0;
   background: var(--color-canvas);
+  border: 1px solid var(--color-container-border);
   border-radius: var(--radius-2xl);
   padding: 1.5rem;
   overflow-x: hidden;

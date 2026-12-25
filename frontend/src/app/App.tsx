@@ -10,6 +10,7 @@ import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { LibraryPage } from '../features/library/LibraryPage';
 import { MyLearningPage } from '../features/my-learning/MyLearningPage';
 import { LearningWorkspacePage } from '../features/workspace/LearningWorkspacePage';
+import { AppRefreshProvider, useAppRefresh } from '../lib/appRefresh';
 import { useAuth } from '../lib/auth';
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -56,40 +57,49 @@ function RequireAdmin({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function ProtectedRoutes() {
+  const { refreshEpoch } = useAppRefresh();
+  return (
+    <AppShell>
+      <Routes key={refreshEpoch}>
+        <Route path="/" element={<DashboardPage />} />
+        <Route path="/library" element={<LibraryPage />} />
+        <Route path="/workspace" element={<LearningWorkspacePage />} />
+        <Route path="/workspace/:topicId" element={<LearningWorkspacePage />} />
+        <Route path="/bookmarks" element={<BookmarksPage />} />
+        <Route path="/my-learning" element={<MyLearningPage />} />
+        <Route
+          path="/admin"
+          element={
+            <RequireAdmin>
+              <AdminPage />
+            </RequireAdmin>
+          }
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AppShell>
+  );
+}
+
 export function App() {
   return (
-    <Routes>
-      {/* Single utility login route (not a primary sidebar item) */}
-      <Route path="/login" element={<AuthPage />} />
+    <AppRefreshProvider>
+      <Routes>
+        {/* Single utility login route (not a primary sidebar item) */}
+        <Route path="/login" element={<AuthPage />} />
 
-      {/* Protected application shell with 5 primary screens */}
-      <Route
-        path="/*"
-        element={
-          <RequireAuth>
-            <AppShell>
-              <Routes>
-                <Route path="/" element={<DashboardPage />} />
-                <Route path="/library" element={<LibraryPage />} />
-                <Route path="/workspace" element={<LearningWorkspacePage />} />
-                <Route path="/workspace/:topicId" element={<LearningWorkspacePage />} />
-                <Route path="/bookmarks" element={<BookmarksPage />} />
-                <Route path="/my-learning" element={<MyLearningPage />} />
-                <Route
-                  path="/admin"
-                  element={
-                    <RequireAdmin>
-                      <AdminPage />
-                    </RequireAdmin>
-                  }
-                />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </AppShell>
-          </RequireAuth>
-        }
-      />
-    </Routes>
+        {/* Protected application shell */}
+        <Route
+          path="/*"
+          element={
+            <RequireAuth>
+              <ProtectedRoutes />
+            </RequireAuth>
+          }
+        />
+      </Routes>
+    </AppRefreshProvider>
   );
 }
 

@@ -159,10 +159,10 @@ export function ContentLifecyclePanel({ onNotify }: { onNotify: (msg: string) =>
         {topics.length === 0 ? (
           <EmptyState title="No topics found" description="Create or import topics to manage their lifecycle here." />
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="table-wrap">
             <table className="admin-table">
               <thead>
-                <tr><th>Topic</th><th>Status</th><th>Revisions</th><th>Actions</th></tr>
+                <tr><th>Topic</th><th>Status</th><th className="col-num">Revisions</th><th className="col-actions">Actions</th></tr>
               </thead>
               <tbody>
                 {topics.map((t) => (
@@ -176,14 +176,16 @@ export function ContentLifecyclePanel({ onNotify }: { onNotify: (msg: string) =>
                         {t.isArchived ? 'Archived' : t.activePublishedRevision ? `Published (Rev ${t.activePublishedRevision})` : 'Draft Only'}
                       </span>
                     </td>
-                    <td>{t.totalRevisions} ({t.draftCount} draft)</td>
-                    <td style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleArchiveToggle(t)}>
-                        {t.isArchived ? <><ArchiveRestore size={13} /> Restore</> : <><Archive size={13} /> Archive</>}
-                      </button>
-                      <button type="button" className="btn btn-danger btn-sm" onClick={() => void openConfirm({ kind: 'delete-topic', topic: t })}>
-                        <Trash2 size={13} /> Delete
-                      </button>
+                    <td className="col-num">{t.totalRevisions} ({t.draftCount} draft)</td>
+                    <td className="col-actions">
+                      <div className="table-actions-group">
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleArchiveToggle(t)}>
+                          {t.isArchived ? <><ArchiveRestore size={13} /> Restore</> : <><Archive size={13} /> Archive</>}
+                        </button>
+                        <button type="button" className="btn btn-danger btn-sm" onClick={() => void openConfirm({ kind: 'delete-topic', topic: t })}>
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -198,31 +200,33 @@ export function ContentLifecyclePanel({ onNotify }: { onNotify: (msg: string) =>
         {lessons.length === 0 ? (
           <EmptyState title="No lesson revisions" description="Uploaded drafts and published revisions will appear here." />
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="table-wrap">
             <table className="admin-table">
               <thead>
-                <tr><th>Title</th><th>Rev</th><th>Status</th><th>Actions</th></tr>
+                <tr><th>Title</th><th className="col-num">Rev</th><th>Status</th><th className="col-actions">Actions</th></tr>
               </thead>
               <tbody>
                 {lessons.map((l) => (
                   <tr key={l.id}>
                     <td><strong>{l.title}</strong> <span className="stat-subtext">({l.topicId})</span></td>
-                    <td>v{l.revision}</td>
+                    <td className="col-num">v{l.revision}</td>
                     <td>
                       <span className={`badge ${l.isActivePublished ? 'badge-success' : l.status === 'Draft' ? 'badge-peach' : 'badge-neutral'}`}>
                         {l.isActivePublished ? 'Published (Active)' : l.status}
                       </span>
                     </td>
-                    <td style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                      {l.isActivePublished ? (
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openConfirm({ kind: 'unpublish-lesson', lesson: l })}>
-                          <EyeOff size={13} /> Unpublish
-                        </button>
-                      ) : (
-                        <button type="button" className="btn btn-danger btn-sm" onClick={() => void openConfirm({ kind: 'delete-lesson', lesson: l })}>
-                          <Trash2 size={13} /> Delete Revision
-                        </button>
-                      )}
+                    <td className="col-actions">
+                      <div className="table-actions-group">
+                        {l.isActivePublished ? (
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openConfirm({ kind: 'unpublish-lesson', lesson: l })}>
+                            <EyeOff size={13} /> Unpublish
+                          </button>
+                        ) : (
+                          <button type="button" className="btn btn-danger btn-sm" onClick={() => void openConfirm({ kind: 'delete-lesson', lesson: l })}>
+                            <Trash2 size={13} /> Delete Revision
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -237,7 +241,7 @@ export function ContentLifecyclePanel({ onNotify }: { onNotify: (msg: string) =>
         {auditLogs.length === 0 ? (
           <p className="page-subtitle">No destructive or lifecycle administrative actions recorded yet.</p>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="table-wrap">
             <table className="admin-table">
               <thead>
                 <tr><th>Time</th><th>Admin</th><th>Action</th><th>Target</th><th>Result</th><th>Reason</th></tr>
