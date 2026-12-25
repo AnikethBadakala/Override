@@ -1016,7 +1016,7 @@ export function globalSearch(
     pageSize?: number;
   },
   signal?: AbortSignal,
-): Promise<import('../types').GlobalSearchResponse> {
+): Promise<import('../types').GlobalTopicSearchResponse> {
   return requestJson(
     `/api/search${buildQuery({
       q: params.q,
@@ -1024,6 +1024,27 @@ export function globalSearch(
       difficulty: params.difficulty,
       page: params.page ?? 1,
       pageSize: params.pageSize ?? 12,
+    })}`,
+    { signal },
+  );
+}
+
+export function searchWithinTopic(
+  topicId: string,
+  params: {
+    q: string;
+    difficulty?: string;
+    page?: number;
+    pageSize?: number;
+  },
+  signal?: AbortSignal,
+): Promise<import('../types').TopicSearchResponse> {
+  return requestJson(
+    `/api/search/topics/${encodeURIComponent(topicId)}${buildQuery({
+      q: params.q,
+      difficulty: params.difficulty,
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 10,
     })}`,
     { signal },
   );

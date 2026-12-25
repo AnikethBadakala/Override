@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { Children, cloneElement, isValidElement, lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
@@ -27,6 +27,22 @@ import type {
   SimulationBlockData,
 } from '../types';
 import { CapPartitionSimulation } from './workspace/CapPartitionSimulation';
+import { buildHighlightTokens, highlightPlainText } from './search/HighlightedText';
+
+function highlightChildren(children: ReactNode, tokens: string[]): ReactNode {
+  if (tokens.length === 0) return children;
+  return Children.map(children, (child) => {
+    if (typeof child === 'string') {
+      return highlightPlainText(child, tokens);
+    }
+    if (isValidElement<{ children?: ReactNode }>(child) && child.props.children) {
+      return cloneElement(child, {
+        children: highlightChildren(child.props.children, tokens),
+      });
+    }
+    return child;
+  });
+}
 
 // Lazy-load Mermaid so the heavy diagram bundle is only fetched when a lesson uses it.
 const LazyMermaidDiagram = lazy(() =>
@@ -69,7 +85,13 @@ function highlightLine(line: string, lineKey: number): ReactNode[] {
   return parts;
 }
 
-function CodeBlock({ language, code, explanation, runInstructions }: CodeBlockData) {
+function CodeBlock({
+  language,
+  code,
+  explanation,
+  runInstructions,
+  highlightTokens,
+}: CodeBlockData & { highlightTokens: string[] }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -108,17 +130,25 @@ function CodeBlock({ language, code, explanation, runInstructions }: CodeBlockDa
           ))}
         </code>
       </pre>
-      {explanation ? <p className="code-note">{explanation}</p> : null}
+      {explanation ? (
+        <p className="code-note">{highlightPlainText(explanation, highlightTokens)}</p>
+      ) : null}
       {runInstructions ? (
         <p className="code-run">
-          <strong>Run instructions:</strong> {runInstructions}
+          <strong>Run instructions:</strong> {highlightPlainText(runInstructions, highlightTokens)}
         </p>
       ) : null}
     </div>
   );
 }
 
-function ExerciseCard({ block }: { block: ExerciseBlockData }) {
+function ExerciseCard({
+  block,
+  highlightTokens,
+}: {
+  block: ExerciseBlockData;
+  highlightTokens: string[];
+}) {
   const [showHints, setShowHints] = useState(false);
   const [showSolution, setShowSolution] = useState(false);
 
@@ -129,12 +159,12 @@ function ExerciseCard({ block }: { block: ExerciseBlockData }) {
           <Wrench size={12} /> Exercise
         </span>
       </div>
-      <p className="exercise-scenario">{block.scenario}</p>
+      <p className="exercise-scenario">{highlightPlainText(block.scenario, highlightTokens)}</p>
       <div className="exercise-reqs">
         <strong>Requirements</strong>
         <ul>
           {block.requirements.map((req) => (
-            <li key={req}>{req}</li>
+            <li key={req}>{highlightPlainText(req, highlightTokens)}</li>
           ))}
         </ul>
       </div>
@@ -166,7 +196,7 @@ function ExerciseCard({ block }: { block: ExerciseBlockData }) {
           <strong>Hints</strong>
           <ul>
             {block.hints.map((hint) => (
-              <li key={hint}>{hint}</li>
+              <li key={hint}>{highlightPlainText(hint, highlightTokens)}</li>
             ))}
           </ul>
         </div>
@@ -174,14 +204,20 @@ function ExerciseCard({ block }: { block: ExerciseBlockData }) {
       {showSolution ? (
         <div className="exercise-drawer solution">
           <strong>Solution</strong>
-          <p>{block.solution}</p>
+          <p>{highlightPlainText(block.solution, highlightTokens)}</p>
         </div>
       ) : null}
     </div>
   );
 }
 
-function Flashcard({ block }: { block: FlashcardBlockData }) {
+function Flashcard({
+  block,
+  highlightTokens,
+}: {
+  block: FlashcardBlockData;
+  highlightTokens: string[];
+}) {
   const [flipped, setFlipped] = useState(false);
   return (
     <button
@@ -198,12 +234,20 @@ function Flashcard({ block }: { block: FlashcardBlockData }) {
           <RotateCcw size={13} /> Click to flip
         </span>
       </div>
-      <p className="flashcard-text">{flipped ? block.back : block.front}</p>
+      <p className="flashcard-text">
+        {highlightPlainText(flipped ? block.back : block.front, highlightTokens)}
+      </p>
     </button>
   );
 }
 
-function InterviewCard({ block }: { block: InterviewBlockData }) {
+function InterviewCard({
+  block,
+  highlightTokens,
+}: {
+  block: InterviewBlockData;
+  highlightTokens: string[];
+}) {
   const [open, setOpen] = useState(false);
   return (
     <div className="interview-card">
@@ -212,7 +256,7 @@ function InterviewCard({ block }: { block: InterviewBlockData }) {
           <MessageSquare size={12} /> Interview Question
         </span>
       </div>
-      <h4>{block.question}</h4>
+      <h4>{highlightPlainText(block.question, highlightTokens)}</h4>
       <button
         type="button"
         className="btn btn-secondary"
@@ -222,7 +266,9 @@ function InterviewCard({ block }: { block: InterviewBlockData }) {
         {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
         {open ? 'Hide answer' : 'Reveal answer'}
       </button>
-      {open ? <p className="interview-answer">{block.answer}</p> : null}
+      {open ? (
+        <p className="interview-answer">{highlightPlainText(block.answer, highlightTokens)}</p>
+      ) : null}
     </div>
   );
 }
@@ -282,18 +328,66 @@ function InlineMcqCard({ block }: { block: McqBlockData }) {
   );
 }
 
-export function ContentBlockRenderer({ block }: { block: LessonBlock }) {
+export function ContentBlockRenderer({
+  block,
+  highlightQuery,
+}: {
+  block: LessonBlock;
+  highlightQuery?: string;
+}) {
+  const highlightTokens = useMemo(
+    () => buildHighlightTokens(highlightQuery ?? ''),
+    [highlightQuery],
+  );
+
+  const markdownComponents = useMemo(() => {
+    if (highlightTokens.length === 0) return undefined;
+    return {
+      p: ({ children }: { children?: ReactNode }) => (
+        <p>{highlightChildren(children, highlightTokens)}</p>
+      ),
+      li: ({ children }: { children?: ReactNode }) => (
+        <li>{highlightChildren(children, highlightTokens)}</li>
+      ),
+      td: ({ children }: { children?: ReactNode }) => (
+        <td>{highlightChildren(children, highlightTokens)}</td>
+      ),
+      th: ({ children }: { children?: ReactNode }) => (
+        <th>{highlightChildren(children, highlightTokens)}</th>
+      ),
+      h1: ({ children }: { children?: ReactNode }) => (
+        <h1>{highlightChildren(children, highlightTokens)}</h1>
+      ),
+      h2: ({ children }: { children?: ReactNode }) => (
+        <h2>{highlightChildren(children, highlightTokens)}</h2>
+      ),
+      h3: ({ children }: { children?: ReactNode }) => (
+        <h3>{highlightChildren(children, highlightTokens)}</h3>
+      ),
+      h4: ({ children }: { children?: ReactNode }) => (
+        <h4>{highlightChildren(children, highlightTokens)}</h4>
+      ),
+      blockquote: ({ children }: { children?: ReactNode }) => (
+        <blockquote>{highlightChildren(children, highlightTokens)}</blockquote>
+      ),
+    };
+  }, [highlightTokens]);
+
   switch (block.type) {
     case 'markdown':
       return (
         <div className="markdown-prose">
-          <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={[rehypeSanitize]}
+            components={markdownComponents}
+          >
             {(block as MarkdownBlock).text}
           </ReactMarkdown>
         </div>
       );
     case 'code':
-      return <CodeBlock {...(block as CodeBlockData)} />;
+      return <CodeBlock {...(block as CodeBlockData)} highlightTokens={highlightTokens} />;
     case 'mermaid': {
       const mb = block as MermaidBlockData;
       return (
@@ -309,11 +403,15 @@ export function ContentBlockRenderer({ block }: { block: LessonBlock }) {
       );
     }
     case 'exercise':
-      return <ExerciseCard block={block as ExerciseBlockData} />;
+      return (
+        <ExerciseCard block={block as ExerciseBlockData} highlightTokens={highlightTokens} />
+      );
     case 'interview':
-      return <InterviewCard block={block as InterviewBlockData} />;
+      return (
+        <InterviewCard block={block as InterviewBlockData} highlightTokens={highlightTokens} />
+      );
     case 'flashcard':
-      return <Flashcard block={block as FlashcardBlockData} />;
+      return <Flashcard block={block as FlashcardBlockData} highlightTokens={highlightTokens} />;
     case 'simulation': {
       const sb = block as SimulationBlockData;
       if (sb.component === 'cap-partition-v1') {

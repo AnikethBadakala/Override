@@ -730,23 +730,13 @@ export interface BookmarkItem {
 }
 
 // =========================================================
-// Global Search Types
+// Two-Level Search Types
 // =========================================================
 
-export interface SearchSectionMatch {
-  difficultyLevel: DifficultyLevel;
-  sectionId: string;
-  sectionKind: string | null;
-  sectionTitle: string;
-  lessonRevision: number;
-  matchSource: string;
-  snippet: string;
-  score: number;
-}
-
-export interface SearchTopicGroup {
+export interface GlobalTopicSearchItem {
   topicId: string;
   topicTitle: string;
+  topicDescription: string | null;
   categoryId: string | null;
   categoryName: string | null;
   collectionId: string | null;
@@ -755,15 +745,36 @@ export interface SearchTopicGroup {
   lessonRevision: number;
   bestScore: number;
   topMatchSource: string;
-  snippet: string;
-  matches: SearchSectionMatch[];
 }
 
-export interface GlobalSearchResponse {
+export interface GlobalTopicSearchResponse {
   query: string;
-  groups: SearchTopicGroup[];
+  items: GlobalTopicSearchItem[];
   totalTopics: number;
-  totalMatches: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface TopicSectionSearchMatch {
+  difficultyLevel: DifficultyLevel;
+  sectionId: string;
+  sectionKind: string | null;
+  sectionTitle: string;
+  lessonRevision: number;
+  matchSource: string;
+  snippet: string;
+  snippets: string[];
+  matchCount: number;
+  score: number;
+}
+
+export interface TopicSearchResponse {
+  topicId: string;
+  query: string;
+  difficulty: DifficultyLevel | null;
+  lessonRevision: number;
+  items: TopicSectionSearchMatch[];
+  totalSections: number;
   page: number;
   pageSize: number;
 }

@@ -1,61 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, ChevronLeft, ChevronRight, CornerDownLeft, Loader2, Search, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, ChevronLeft, ChevronRight, Loader2, Search, X } from 'lucide-react';
 import { globalSearch } from '../lib/api';
-import type { GlobalSearchResponse } from '../types';
+import type { GlobalTopicSearchItem, GlobalTopicSearchResponse } from '../types';
+import { HighlightedText } from './search/HighlightedText';
 
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-export function HighlightedText({ text, query }: { text: string; query: string }): ReactNode {
-  const tokens = useMemo(() => {
-    const trimmed = query.trim();
-    if (!trimmed) return [];
-    const parts = trimmed
-      .split(/[\s,;()[\]"']+/)
-      .map((t) => t.trim())
-      .filter((t) => t.length >= 2)
-      .slice(0, 8);
-    if (parts.length === 0 && trimmed.length >= 2) return [trimmed];
-    return Array.from(new Set(parts)).sort((a, b) => b.length - a.length);
-  }, [query]);
-
-  if (!text || tokens.length === 0) return text;
-
-  const pattern = new RegExp(`(${tokens.map(escapeRegex).join('|')})`, 'gi');
-  const segments = text.split(pattern);
-
-  return (
-    <>
-      {segments.map((seg, idx) => {
-        const isMatch = tokens.some((t) => t.toLowerCase() === seg.toLowerCase());
-        return isMatch ? (
-          <mark key={idx} className="search-highlight">
-            {seg}
-          </mark>
-        ) : (
-          <span key={idx}>{seg}</span>
-        );
-      })}
-    </>
-  );
-}
-
-interface NavOption {
-  url: string;
-  key: string;
-}
-
-const MATCH_SOURCE_LABELS: Record<string, string> = {
-  'title-exact': 'Exact Topic Match',
-  title: 'Topic Title',
-  'section-title': 'Section Title',
-  tag: 'Tag',
-  description: 'Description',
-  objective: 'Objective',
-  content: 'Content',
-};
+export { HighlightedText };
 
 export function GlobalSearchBar() {
   const navigate = useNavigate();
@@ -65,7 +15,7 @@ export function GlobalSearchBar() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [data, setData] = useState<GlobalSearchResponse | null>(null);
+  const [data, setData] = useState<GlobalTopicSearchResponse | null>(null);
   const [activeIdx, setActiveIdx] = useState(-1);
 
   useEffect(() => {
@@ -90,14 +40,14 @@ export function GlobalSearchBar() {
     setLoading(true);
     setError(null);
 
-    globalSearch({ q: debouncedQuery, page, pageSize: 8 }, controller.signal)
+    globalSearch({ q: debouncedQuery, page, pageSize: 10 }, controller.signal)
       .then((res) => {
         setData(res);
         setActiveIdx(-1);
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          setError(err instanceof Error ? err.message : 'Unable to search learning content.');
+          setError(err instanceof Error ? err.message : 'Unable to search learning topics.');
         }
       })
       .finally(() => {
@@ -107,31 +57,10 @@ export function GlobalSearchBar() {
     return () => controller.abort();
   }, [debouncedQuery, page]);
 
-  const navOptions = useMemo<NavOption[]>(() => {
-    if (!data) return [];
-    const options: NavOption[] = [];
-    const hl = encodeURIComponent(data.query);
-    for (const group of data.groups) {
-      if (group.matches.length === 0) {
-        options.push({
-          key: `topic:${group.topicId}`,
-          url: `/workspace/${encodeURIComponent(group.topicId)}?hl=${hl}`,
-        });
-      } else {
-        for (const match of group.matches) {
-          options.push({
-            key: `sec:${group.topicId}:${match.difficultyLevel}:${match.sectionId}`,
-            url: `/workspace/${encodeURIComponent(group.topicId)}?level=${encodeURIComponent(match.difficultyLevel)}&section=${encodeURIComponent(match.sectionId)}&hl=${hl}`,
-          });
-        }
-      }
-    }
-    return options;
-  }, [data]);
-
-  const goTo = useCallback(
-    (url: string) => {
-      navigate(url);
+  const openTopic = useCallback(
+    (item: GlobalTopicSearchItem, searchTerm: string) => {
+      const hl = encodeURIComponent(searchTerm);
+      navigate(`/workspace/${encodeURIComponent(item.topicId)}?hl=${hl}`);
     },
     [navigate],
   );
@@ -145,31 +74,32 @@ export function GlobalSearchBar() {
     inputRef.current?.focus();
   };
 
+  const items = data?.items ?? [];
+
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
       handleClear();
       return;
     }
-    if (navOptions.length === 0) return;
+    if (items.length === 0 || !data) return;
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActiveIdx((prev) => (prev + 1) % navOptions.length);
+      setActiveIdx((prev) => (prev + 1) % items.length);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setActiveIdx((prev) => (prev <= 0 ? navOptions.length - 1 : prev - 1));
-    } else if (e.key === 'Enter' && activeIdx >= 0 && navOptions[activeIdx]) {
+      setActiveIdx((prev) => (prev <= 0 ? items.length - 1 : prev - 1));
+    } else if (e.key === 'Enter' && activeIdx >= 0 && items[activeIdx]) {
       e.preventDefault();
-      goTo(navOptions[activeIdx].url);
+      openTopic(items[activeIdx], data.query);
     }
   };
 
   const totalPages = data ? Math.max(1, Math.ceil(data.totalTopics / data.pageSize)) : 1;
   const showPanel = debouncedQuery.length >= 2;
-  let optionCursor = 0;
 
   return (
-    <section className="global-search-wrap" aria-label="Global knowledge search">
+    <section className="global-search-wrap" aria-label="Global topic search">
       <div className="global-search-bar">
         <Search size={19} className="global-search-icon" aria-hidden="true" />
         <input
@@ -208,100 +138,53 @@ export function GlobalSearchBar() {
           ) : loading && !data ? (
             <div className="global-search-state">
               <Loader2 size={18} className="spin" aria-hidden="true" />
-              <span>Searching published learning content...</span>
+              <span>Searching published topics...</span>
             </div>
-          ) : data && data.groups.length === 0 ? (
+          ) : data && data.items.length === 0 ? (
             <div className="global-search-state">
               <span>
-                No published content matched <strong>“{data.query}”</strong>. Try another keyword or technical term.
+                No published topics matched <strong>“{data.query}”</strong>. Try another keyword or technical term.
               </span>
             </div>
           ) : data ? (
             <>
               <div className="global-search-meta">
                 <span>
-                  {data.totalTopics} topic{data.totalTopics === 1 ? '' : 's'} · {data.totalMatches}{' '}
-                  match{data.totalMatches === 1 ? '' : 'es'} for “{data.query}”
+                  {data.totalTopics} matching topic{data.totalTopics === 1 ? '' : 's'} for “{data.query}”
                 </span>
-                <span className="global-search-hint">Use ↑↓ and Enter to jump directly</span>
+                <span className="global-search-hint">Use ↑↓ and Enter to open a topic</span>
               </div>
 
-              <div className="global-search-groups">
-                {data.groups.map((group) => {
-                  const hasSections = group.matches.length > 0;
-                  const topicUrl = `/workspace/${encodeURIComponent(group.topicId)}?hl=${encodeURIComponent(data.query)}`;
-
+              <div className="global-search-topic-list" role="listbox" aria-label="Matching topics">
+                {data.items.map((item, idx) => {
+                  const isSelected = idx === activeIdx;
                   return (
-                    <div key={group.topicId} className="search-topic-group">
-                      <div className="search-topic-header">
-                        <div>
-                          <button
-                            type="button"
-                            className="search-topic-title-btn"
-                            onClick={() => goTo(topicUrl)}
-                          >
-                            <HighlightedText text={group.topicTitle} query={data.query} />
-                          </button>
-                          <div className="search-topic-crumbs">
-                            {group.categoryName ?? 'Uncategorized'}
-                            {group.collectionName ? ` · ${group.collectionName}` : ''}
-                            {` · Rev ${group.lessonRevision}`}
-                          </div>
+                    <button
+                      key={item.topicId}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      className={`search-topic-row ${isSelected ? 'is-active' : ''}`}
+                      onClick={() => openTopic(item, data.query)}
+                    >
+                      <div className="search-topic-row-body">
+                        <div className="search-topic-row-title">
+                          <HighlightedText text={item.topicTitle} query={data.query} />
                         </div>
-                        <span className="badge badge-lavender">
-                          {MATCH_SOURCE_LABELS[group.topMatchSource] ?? 'Match'}
-                        </span>
+                        <div className="search-topic-crumbs">
+                          {item.categoryName ?? 'Uncategorized'}
+                          {item.collectionName ? ` · ${item.collectionName}` : ''}
+                        </div>
+                        {item.topicDescription ? (
+                          <p className="search-topic-desc">
+                            <HighlightedText text={item.topicDescription} query={data.query} />
+                          </p>
+                        ) : null}
                       </div>
-
-                      {!hasSections ? (() => {
-                        const myIdx = optionCursor++;
-                        const isSelected = myIdx === activeIdx;
-                        return (
-                          <button
-                            type="button"
-                            className={`search-match-row ${isSelected ? 'is-active' : ''}`}
-                            onClick={() => goTo(topicUrl)}
-                          >
-                            <div className="search-match-snippet">
-                              <HighlightedText text={group.snippet} query={data.query} />
-                            </div>
-                            <CornerDownLeft size={14} className="search-match-enter" aria-hidden="true" />
-                          </button>
-                        );
-                      })() : (
-                        <div className="search-match-list">
-                          {group.matches.map((match) => {
-                            const myIdx = optionCursor++;
-                            const isSelected = myIdx === activeIdx;
-                            const url = `/workspace/${encodeURIComponent(group.topicId)}?level=${encodeURIComponent(match.difficultyLevel)}&section=${encodeURIComponent(match.sectionId)}&hl=${encodeURIComponent(data.query)}`;
-
-                            return (
-                              <button
-                                key={`${group.topicId}:${match.difficultyLevel}:${match.sectionId}`}
-                                type="button"
-                                className={`search-match-row ${isSelected ? 'is-active' : ''}`}
-                                onClick={() => goTo(url)}
-                              >
-                                <div className="search-match-body">
-                                  <div className="search-match-top">
-                                    <span className={`badge ${match.difficultyLevel === 'advanced' ? 'badge-coral' : match.difficultyLevel === 'intermediate' ? 'badge-peach' : 'badge-mint'}`}>
-                                      {match.difficultyLevel}
-                                    </span>
-                                    <strong className="search-match-section">
-                                      <HighlightedText text={match.sectionTitle} query={data.query} />
-                                    </strong>
-                                  </div>
-                                  <p className="search-match-snippet">
-                                    <HighlightedText text={match.snippet} query={data.query} />
-                                  </p>
-                                </div>
-                                <CornerDownLeft size={14} className="search-match-enter" aria-hidden="true" />
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
+                      <span className="search-topic-nav" aria-hidden="true">
+                        <ArrowRight size={17} />
+                      </span>
+                    </button>
                   );
                 })}
               </div>

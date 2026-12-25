@@ -454,7 +454,7 @@ public static partial class SearchService
             .ToArray();
     }
 
-    public static async Task<GlobalSearchResponse> SearchAsync(
+    public static async Task<GlobalTopicSearchResponse> SearchTopicsAsync(
         OverrideDbContext dbContext,
         string rawQuery,
         string? categoryId,
@@ -474,146 +474,128 @@ public static partial class SearchService
         var tokens = TokenizeQuery(normalizedQuery);
         if (tokens.Length == 0)
         {
-            return new GlobalSearchResponse(normalizedQuery, [], 0, 0, safePage, safePageSize);
+            return new GlobalTopicSearchResponse(normalizedQuery, [], 0, safePage, safePageSize);
         }
 
-        var diffFilter = string.IsNullOrWhiteSpace(difficulty) ? null : difficulty.Trim().ToLowerInvariant();
+        var diffFilter = NormalizeDifficulty(difficulty);
         var catFilter = string.IsNullOrWhiteSpace(categoryId) ? null : categoryId.Trim();
-
-        List<LessonSearchEntry> candidates;
 
         if (dbContext.Database.IsNpgsql())
         {
-            // PostgreSQL path: uses indexed FTS (simple dictionary preserves C#, .NET, HTTP/2, IAsyncEnumerable)
-            // plus ILIKE trigram-backed matching for partial technical terms. Never scans lessons.DocumentJson.
-            candidates = await QueryPostgresCandidatesAsync(dbContext, normalizedQuery, tokens, catFilter, diffFilter, cancellationToken);
+            return await SearchTopicsPostgresAsync(
+                dbContext,
+                normalizedQuery,
+                tokens,
+                catFilter,
+                diffFilter,
+                safePage,
+                safePageSize,
+                cancellationToken);
         }
-        else
+
+        // Non-Npgsql fallback (EF Core InMemory unit/integration tests)
+        var allowedMap = await (
+            from n in dbContext.CatalogNodes.AsNoTracking()
+            join l in dbContext.Lessons.AsNoTracking() on n.Id equals l.TopicId
+            where n.IsActiveLibrary
+                  && !n.IsArchived
+                  && l.Status == LessonStatuses.Published
+                  && l.IsActivePublished
+            select new { n.Id, LessonId = l.Id, l.Revision }
+        ).ToDictionaryAsync(x => x.Id, StringComparer.Ordinal, cancellationToken);
+
+        var baseQuery = dbContext.LessonSearchEntries.AsNoTracking();
+        if (catFilter is not null)
         {
-            // Non-Npgsql fallback (EF Core InMemory unit/integration tests)
-            var baseQuery = dbContext.LessonSearchEntries.AsNoTracking();
-            if (catFilter is not null)
-            {
-                baseQuery = baseQuery.Where(e => e.CategoryId == catFilter);
-            }
-            if (diffFilter is not null)
-            {
-                baseQuery = baseQuery.Where(e => e.EntryType == SearchEntryTypes.Topic || e.DifficultyLevel == diffFilter);
-            }
-
-            var allRows = await baseQuery.ToListAsync(cancellationToken);
-            candidates = allRows
-                .Where(e => MatchesAllOrPhrase(e, normalizedQuery, tokens))
-                .ToList();
+            baseQuery = baseQuery.Where(e => e.CategoryId == catFilter);
         }
-
-        // Strict active-published safety filter: verify topic is not archived and has active published lesson.
-        if (candidates.Count > 0)
+        if (diffFilter is not null)
         {
-            var topicIds = candidates.Select(c => c.TopicId).Distinct(StringComparer.Ordinal).ToList();
-            var allowedTopics = (await (
-                from n in dbContext.CatalogNodes.AsNoTracking()
-                join l in dbContext.Lessons.AsNoTracking() on n.Id equals l.TopicId
-                where topicIds.Contains(n.Id)
-                      && n.IsActiveLibrary
-                      && !n.IsArchived
-                      && l.Status == LessonStatuses.Published
-                      && l.IsActivePublished
-                select n.Id
-            ).Distinct().ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
-
-            candidates = candidates.Where(c => allowedTopics.Contains(c.TopicId)).ToList();
+            baseQuery = baseQuery.Where(e => e.EntryType == SearchEntryTypes.Topic || e.DifficultyLevel == diffFilter);
         }
 
-        // Score and rank strictly according to specification:
-        // 1. Exact topic title match (1000)
-        // 2. Partial topic title match (700)
-        // 3. Section title match (500)
-        // 4. Tag and description match (300)
-        // 5. Relevant learning content match (100)
+        var allRows = await baseQuery.ToListAsync(cancellationToken);
+        var candidates = allRows
+            .Where(e => allowedMap.TryGetValue(e.TopicId, out var allowed)
+                        && e.LessonId == allowed.LessonId
+                        && e.LessonRevision == allowed.Revision
+                        && MatchesAllOrPhrase(e, normalizedQuery, tokens))
+            .ToList();
+
         var scored = candidates
             .Select(entry =>
             {
-                var (score, matchSource) = ScoreEntry(entry, normalizedQuery, tokens);
+                var (score, matchSource) = ScoreTopicEntry(entry, normalizedQuery, tokens);
                 return new { Entry = entry, Score = score, MatchSource = matchSource };
             })
             .Where(x => x.Score > 0)
             .ToList();
 
-        // Group matching entries under the same topic while preserving every exact section location.
-        var groupedTopics = scored
+        var grouped = scored
             .GroupBy(x => x.Entry.TopicId, StringComparer.Ordinal)
             .Select(group =>
             {
                 var topicEntry = group.FirstOrDefault(x => x.Entry.EntryType == SearchEntryTypes.Topic)?.Entry
                                  ?? group.First().Entry;
-                var bestScore = group.Max(x => x.Score);
-
-                var sectionMatches = group
-                    .Where(x => x.Entry.EntryType == SearchEntryTypes.Section && x.Entry.SectionId is not null)
-                    .OrderByDescending(x => x.Score)
-                    .ThenBy(x => x.Entry.SearchOrder)
-                    .Take(12)
-                    .Select(x => new SearchSectionMatchDto(
-                        DifficultyLevel: x.Entry.DifficultyLevel ?? "beginner",
-                        SectionId: x.Entry.SectionId!,
-                        SectionKind: x.Entry.SectionKind,
-                        SectionTitle: x.Entry.SectionTitle ?? x.Entry.SectionId!,
-                        LessonRevision: x.Entry.LessonRevision,
-                        MatchSource: x.MatchSource,
-                        Snippet: BuildSnippet(x.Entry, normalizedQuery, tokens),
-                        Score: x.Score))
-                    .ToList();
-
-                // If only a topic-level match occurred (e.g. searching exact topic title),
-                // include the topic snippet cleanly without inventing a section.
-                var topicSnippet = BuildSnippet(topicEntry, normalizedQuery, tokens);
+                var best = group.OrderByDescending(x => x.Score).First();
                 var tags = string.IsNullOrWhiteSpace(topicEntry.TagsText)
                     ? []
                     : topicEntry.TagsText.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-                return new SearchTopicGroupDto(
+                return new GlobalTopicSearchItemDto(
                     TopicId: topicEntry.TopicId,
                     TopicTitle: topicEntry.TopicTitle,
+                    TopicDescription: topicEntry.TopicDescription,
                     CategoryId: topicEntry.CategoryId,
                     CategoryName: topicEntry.CategoryName,
                     CollectionId: topicEntry.CollectionId,
                     CollectionName: topicEntry.CollectionName,
                     Tags: tags,
                     LessonRevision: topicEntry.LessonRevision,
-                    BestScore: bestScore,
-                    TopMatchSource: group.OrderByDescending(x => x.Score).First().MatchSource,
-                    Snippet: topicSnippet,
-                    Matches: sectionMatches);
+                    BestScore: best.Score,
+                    TopMatchSource: best.MatchSource);
             })
             .OrderByDescending(g => g.BestScore)
             .ThenBy(g => g.TopicTitle, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var totalSectionMatches = groupedTopics.Sum(g => Math.Max(1, g.Matches.Count));
-        var pagedGroups = groupedTopics
+        var pagedItems = grouped
             .Skip((safePage - 1) * safePageSize)
             .Take(safePageSize)
             .ToList();
 
-        return new GlobalSearchResponse(
+        return new GlobalTopicSearchResponse(
             Query: normalizedQuery,
-            Groups: pagedGroups,
-            TotalTopics: groupedTopics.Count,
-            TotalMatches: totalSectionMatches,
+            Items: pagedItems,
+            TotalTopics: grouped.Count,
             Page: safePage,
             PageSize: safePageSize);
     }
 
-    private static async Task<List<LessonSearchEntry>> QueryPostgresCandidatesAsync(
+    private static async Task<GlobalTopicSearchResponse> SearchTopicsPostgresAsync(
         OverrideDbContext dbContext,
         string normalizedQuery,
         string[] tokens,
         string? categoryId,
         string? difficulty,
+        int page,
+        int pageSize,
         CancellationToken cancellationToken)
     {
-        var query = dbContext.LessonSearchEntries.AsNoTracking();
+        var phrasePattern = $"%{EscapeLike(normalizedQuery)}%";
+        var tokenPatterns = tokens.Select(t => $"%{EscapeLike(t)}%").ToArray();
+
+        // Restrict strictly to active, non-archived topics with their current active published lesson revision.
+        var query =
+            from e in dbContext.LessonSearchEntries.AsNoTracking()
+            join n in dbContext.CatalogNodes.AsNoTracking() on e.TopicId equals n.Id
+            join l in dbContext.Lessons.AsNoTracking() on e.LessonId equals l.Id
+            where n.IsActiveLibrary
+                  && !n.IsArchived
+                  && l.Status == LessonStatuses.Published
+                  && l.IsActivePublished
+                  && e.LessonRevision == l.Revision
+            select e;
 
         if (categoryId is not null)
         {
@@ -624,44 +606,40 @@ public static partial class SearchService
             query = query.Where(e => e.EntryType == SearchEntryTypes.Topic || e.DifficultyLevel == difficulty);
         }
 
-        // PostgreSQL simple-dictionary FTS + ILIKE (accelerated by GIN pg_trgm indexes in migration SQL).
-        // Using ILIKE per token ensures technical symbols like C#, .NET, OAuth 2.0, HTTP/2, IAsyncEnumerable
-        // match accurately alongside partial substrings.
-        var phrasePattern = $"%{EscapeLike(normalizedQuery)}%";
-        var tokenPatterns = tokens.Select(t => $"%{EscapeLike(t)}%").ToArray();
-
+        // Server-side match predicate (accelerated by pg_trgm GIN indexes).
         if (tokenPatterns.Length == 1)
         {
             var p = tokenPatterns[0];
-            return await query
-                .Where(e =>
-                    EF.Functions.ILike(e.TopicTitle, p)
-                    || (e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, p))
-                    || (e.TagsText != null && EF.Functions.ILike(e.TagsText, p))
-                    || (e.TopicDescription != null && EF.Functions.ILike(e.TopicDescription, p))
-                    || (e.CategoryName != null && EF.Functions.ILike(e.CategoryName, p))
-                    || (e.CollectionName != null && EF.Functions.ILike(e.CollectionName, p))
-                    || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, p))
-                    || EF.Functions.ILike(e.BodyText, p))
-                .Take(300)
-                .ToListAsync(cancellationToken);
+            query = query.Where(e =>
+                EF.Functions.ILike(e.TopicTitle, p)
+                || (e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, p))
+                || (e.TagsText != null && EF.Functions.ILike(e.TagsText, p))
+                || (e.TopicDescription != null && EF.Functions.ILike(e.TopicDescription, p))
+                || (e.CategoryName != null && EF.Functions.ILike(e.CategoryName, p))
+                || (e.CollectionName != null && EF.Functions.ILike(e.CollectionName, p))
+                || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, p))
+                || EF.Functions.ILike(e.BodyText, p));
         }
-
-        // For multi-word queries, fetch phrase hits + all-token hits via server-side SQL filtering.
-        // We narrow with the first two tokens + phrase to keep payloads tiny on free-tier PostgreSQL.
-        var first = tokenPatterns[0];
-        var second = tokenPatterns[1];
-
-        var broad = await query
-            .Where(e =>
+        else
+        {
+            var first = tokenPatterns[0];
+            var second = tokenPatterns[1];
+            query = query.Where(e =>
                 EF.Functions.ILike(e.TopicTitle, phrasePattern)
                 || (e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, phrasePattern))
+                || (e.TagsText != null && EF.Functions.ILike(e.TagsText, phrasePattern))
+                || (e.TopicDescription != null && EF.Functions.ILike(e.TopicDescription, phrasePattern))
+                || (e.CategoryName != null && EF.Functions.ILike(e.CategoryName, phrasePattern))
+                || (e.CollectionName != null && EF.Functions.ILike(e.CollectionName, phrasePattern))
+                || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, phrasePattern))
                 || EF.Functions.ILike(e.BodyText, phrasePattern)
                 || (
                     (EF.Functions.ILike(e.TopicTitle, first)
                      || (e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, first))
                      || (e.TagsText != null && EF.Functions.ILike(e.TagsText, first))
                      || (e.TopicDescription != null && EF.Functions.ILike(e.TopicDescription, first))
+                     || (e.CategoryName != null && EF.Functions.ILike(e.CategoryName, first))
+                     || (e.CollectionName != null && EF.Functions.ILike(e.CollectionName, first))
                      || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, first))
                      || EF.Functions.ILike(e.BodyText, first))
                     &&
@@ -669,13 +647,269 @@ public static partial class SearchService
                      || (e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, second))
                      || (e.TagsText != null && EF.Functions.ILike(e.TagsText, second))
                      || (e.TopicDescription != null && EF.Functions.ILike(e.TopicDescription, second))
+                     || (e.CategoryName != null && EF.Functions.ILike(e.CategoryName, second))
+                     || (e.CollectionName != null && EF.Functions.ILike(e.CollectionName, second))
                      || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, second))
                      || EF.Functions.ILike(e.BodyText, second))
-                ))
-            .Take(300)
+                ));
+        }
+
+        // Aggregate and rank strictly by unique TopicId on the PostgreSQL server before pagination.
+        // Priority: 1. Exact title (1000) 2. Partial title (700) 3. Tag/Description (500/480) 4. Section title (350) 5. Content (150)
+        var exactTitle = EscapeLike(normalizedQuery);
+        var aggregated = query
+            .GroupBy(e => new { e.TopicId, e.TopicTitle })
+            .Select(g => new
+            {
+                g.Key.TopicId,
+                g.Key.TopicTitle,
+                BestScore = g.Max(e =>
+                    EF.Functions.ILike(e.TopicTitle, exactTitle) ? 1000
+                    : EF.Functions.ILike(e.TopicTitle, phrasePattern) ? 700
+                    : (e.TagsText != null && EF.Functions.ILike(e.TagsText, phrasePattern)) ? 520
+                    : (e.TopicDescription != null && EF.Functions.ILike(e.TopicDescription, phrasePattern)) ? 480
+                    : (e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, phrasePattern)) ? 340
+                    : (e.CategoryName != null && EF.Functions.ILike(e.CategoryName, phrasePattern)) ? 180
+                    : (e.CollectionName != null && EF.Functions.ILike(e.CollectionName, phrasePattern)) ? 180
+                    : (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, phrasePattern)) ? 160
+                    : EF.Functions.ILike(e.BodyText, phrasePattern) ? 150
+                    : 100)
+            });
+
+        var totalTopics = await aggregated.CountAsync(cancellationToken);
+        if (totalTopics == 0)
+        {
+            return new GlobalTopicSearchResponse(normalizedQuery, [], 0, page, pageSize);
+        }
+
+        var pageRows = await aggregated
+            .OrderByDescending(g => g.BestScore)
+            .ThenBy(g => g.TopicTitle)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync(cancellationToken);
 
-        return broad.Where(e => MatchesAllOrPhrase(e, normalizedQuery, tokens)).ToList();
+        var pageTopicIds = pageRows.Select(r => r.TopicId).ToList();
+        var topicEntries = await dbContext.LessonSearchEntries
+            .AsNoTracking()
+            .Where(e => pageTopicIds.Contains(e.TopicId) && e.EntryType == SearchEntryTypes.Topic)
+            .ToDictionaryAsync(e => e.TopicId, StringComparer.Ordinal, cancellationToken);
+
+        var items = new List<GlobalTopicSearchItemDto>(pageRows.Count);
+        foreach (var row in pageRows)
+        {
+            if (!topicEntries.TryGetValue(row.TopicId, out var topicEntry))
+            {
+                continue;
+            }
+
+            var tags = string.IsNullOrWhiteSpace(topicEntry.TagsText)
+                ? []
+                : topicEntry.TagsText.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            var topSource = row.BestScore >= 1000 ? "title-exact"
+                : row.BestScore >= 650 ? "title"
+                : row.BestScore >= 520 ? "tag"
+                : row.BestScore >= 440 ? "description"
+                : row.BestScore >= 260 ? "section-title"
+                : row.BestScore >= 160 ? "objective"
+                : "content";
+
+            items.Add(new GlobalTopicSearchItemDto(
+                TopicId: topicEntry.TopicId,
+                TopicTitle: topicEntry.TopicTitle,
+                TopicDescription: topicEntry.TopicDescription,
+                CategoryId: topicEntry.CategoryId,
+                CategoryName: topicEntry.CategoryName,
+                CollectionId: topicEntry.CollectionId,
+                CollectionName: topicEntry.CollectionName,
+                Tags: tags,
+                LessonRevision: topicEntry.LessonRevision,
+                BestScore: row.BestScore,
+                TopMatchSource: topSource));
+        }
+
+        return new GlobalTopicSearchResponse(
+            Query: normalizedQuery,
+            Items: items,
+            TotalTopics: totalTopics,
+            Page: page,
+            PageSize: pageSize);
+    }
+
+    /// <summary>
+    /// Searches strictly within a single topic and its active published lesson revision.
+    /// Returns null if the topic does not exist, is archived/inactive, or has no active published lesson.
+    /// </summary>
+    public static async Task<TopicSearchResponse?> SearchWithinTopicAsync(
+        OverrideDbContext dbContext,
+        string topicId,
+        string rawQuery,
+        string? difficulty,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var safeTopicId = (topicId ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(safeTopicId))
+        {
+            return null;
+        }
+
+        var activeLesson = await (
+            from n in dbContext.CatalogNodes.AsNoTracking()
+            join l in dbContext.Lessons.AsNoTracking() on n.Id equals l.TopicId
+            where n.Id == safeTopicId
+                  && n.IsActiveLibrary
+                  && !n.IsArchived
+                  && l.Status == LessonStatuses.Published
+                  && l.IsActivePublished
+            select new { l.Id, l.Revision }
+        ).FirstOrDefaultAsync(cancellationToken);
+
+        if (activeLesson is null)
+        {
+            return null;
+        }
+
+        var safePage = Math.Max(1, page);
+        var safePageSize = Math.Clamp(pageSize <= 0 ? DefaultPageSize : pageSize, 1, MaxPageSize);
+        var normalizedQuery = (rawQuery ?? string.Empty).Trim();
+        if (normalizedQuery.Length > MaxQueryLength)
+        {
+            normalizedQuery = normalizedQuery[..MaxQueryLength];
+        }
+
+        var diffFilter = NormalizeDifficulty(difficulty);
+        var tokens = TokenizeQuery(normalizedQuery);
+        if (tokens.Length == 0)
+        {
+            return new TopicSearchResponse(safeTopicId, normalizedQuery, diffFilter, activeLesson.Revision, [], 0, safePage, safePageSize);
+        }
+
+        // Strict server-side topic, active lesson, active revision, and difficulty filter BEFORE ranking & pagination.
+        var query = dbContext.LessonSearchEntries
+            .AsNoTracking()
+            .Where(e => e.TopicId == safeTopicId
+                        && e.LessonId == activeLesson.Id
+                        && e.LessonRevision == activeLesson.Revision
+                        && e.EntryType == SearchEntryTypes.Section);
+
+        if (diffFilter is not null)
+        {
+            query = query.Where(e => e.DifficultyLevel == diffFilter);
+        }
+
+        List<LessonSearchEntry> candidates;
+        if (dbContext.Database.IsNpgsql())
+        {
+            var phrasePattern = $"%{EscapeLike(normalizedQuery)}%";
+            var tokenPatterns = tokens.Select(t => $"%{EscapeLike(t)}%").ToArray();
+
+            if (tokenPatterns.Length == 1)
+            {
+                var p = tokenPatterns[0];
+                candidates = await query
+                    .Where(e =>
+                        (e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, p))
+                        || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, p))
+                        || EF.Functions.ILike(e.BodyText, p))
+                    .ToListAsync(cancellationToken);
+            }
+            else
+            {
+                var first = tokenPatterns[0];
+                var second = tokenPatterns[1];
+                var broad = await query
+                    .Where(e =>
+                        (e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, phrasePattern))
+                        || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, phrasePattern))
+                        || EF.Functions.ILike(e.BodyText, phrasePattern)
+                        || (
+                            ((e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, first))
+                             || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, first))
+                             || EF.Functions.ILike(e.BodyText, first))
+                            &&
+                            ((e.SectionTitle != null && EF.Functions.ILike(e.SectionTitle, second))
+                             || (e.ObjectivesText != null && EF.Functions.ILike(e.ObjectivesText, second))
+                             || EF.Functions.ILike(e.BodyText, second))
+                        ))
+                    .ToListAsync(cancellationToken);
+
+                candidates = broad.Where(e => MatchesSectionAllOrPhrase(e, normalizedQuery, tokens)).ToList();
+            }
+        }
+        else
+        {
+            var rows = await query.ToListAsync(cancellationToken);
+            candidates = rows.Where(e => MatchesSectionAllOrPhrase(e, normalizedQuery, tokens)).ToList();
+        }
+
+        var scored = candidates
+            .Where(e => e.SectionId is not null)
+            .Select(entry =>
+            {
+                var (score, matchSource) = ScoreSectionEntry(entry, normalizedQuery, tokens);
+                return new { Entry = entry, Score = score, MatchSource = matchSource };
+            })
+            .Where(x => x.Score > 0)
+            .OrderByDescending(x => x.Score)
+            .ThenBy(x => x.Entry.SearchOrder)
+            .ToList();
+
+        var totalSections = scored.Count;
+        var pagedItems = scored
+            .Skip((safePage - 1) * safePageSize)
+            .Take(safePageSize)
+            .Select(x =>
+            {
+                var (snippets, matchCount) = BuildSectionSnippets(x.Entry, normalizedQuery, tokens, maxSnippets: 3);
+                return new TopicSectionSearchMatchDto(
+                    DifficultyLevel: x.Entry.DifficultyLevel ?? "beginner",
+                    SectionId: x.Entry.SectionId!,
+                    SectionKind: x.Entry.SectionKind,
+                    SectionTitle: x.Entry.SectionTitle ?? x.Entry.SectionId!,
+                    LessonRevision: x.Entry.LessonRevision,
+                    MatchSource: x.MatchSource,
+                    Snippet: snippets.FirstOrDefault() ?? x.Entry.SectionTitle ?? string.Empty,
+                    Snippets: snippets,
+                    MatchCount: matchCount,
+                    Score: x.Score);
+            })
+            .ToList();
+
+        return new TopicSearchResponse(
+            TopicId: safeTopicId,
+            Query: normalizedQuery,
+            Difficulty: diffFilter,
+            LessonRevision: activeLesson.Revision,
+            Items: pagedItems,
+            TotalSections: totalSections,
+            Page: safePage,
+            PageSize: safePageSize);
+    }
+
+    private static string? NormalizeDifficulty(string? difficulty)
+    {
+        if (string.IsNullOrWhiteSpace(difficulty)) return null;
+        var norm = difficulty.Trim().ToLowerInvariant();
+        return norm is "all" or "all-levels" ? null : norm;
+    }
+
+    private static bool MatchesSectionAllOrPhrase(LessonSearchEntry entry, string phrase, string[] tokens)
+    {
+        var sb = new StringBuilder();
+        if (entry.SectionTitle is not null) sb.Append(entry.SectionTitle).Append(' ');
+        if (entry.ObjectivesText is not null) sb.Append(entry.ObjectivesText).Append(' ');
+        sb.Append(entry.BodyText);
+        var combined = sb.ToString();
+
+        if (combined.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return tokens.All(t => combined.Contains(t, StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool MatchesAllOrPhrase(LessonSearchEntry entry, string phrase, string[] tokens)
@@ -703,16 +937,18 @@ public static partial class SearchService
         return sb.ToString();
     }
 
-    private static (int Score, string Source) ScoreEntry(LessonSearchEntry entry, string phrase, string[] tokens)
+    private static (int Score, string Source) ScoreTopicEntry(LessonSearchEntry entry, string phrase, string[] tokens)
     {
         var score = 0;
         var source = "content";
 
+        // 1. Exact topic title match
         if (string.Equals(entry.TopicTitle, phrase, StringComparison.OrdinalIgnoreCase))
         {
             score += 1000;
             source = "title-exact";
         }
+        // 2. Partial topic title match
         else if (entry.TopicTitle.Contains(phrase, StringComparison.OrdinalIgnoreCase))
         {
             score += 700;
@@ -724,42 +960,45 @@ public static partial class SearchService
             source = "title";
         }
 
-        if (entry.SectionTitle is not null)
-        {
-            if (string.Equals(entry.SectionTitle, phrase, StringComparison.OrdinalIgnoreCase))
-            {
-                score += 560;
-                if (score < 700) source = "section-title";
-            }
-            else if (entry.SectionTitle.Contains(phrase, StringComparison.OrdinalIgnoreCase))
-            {
-                score += 500;
-                if (source == "content") source = "section-title";
-            }
-            else if (tokens.All(t => entry.SectionTitle.Contains(t, StringComparison.OrdinalIgnoreCase)))
-            {
-                score += 460;
-                if (source == "content") source = "section-title";
-            }
-        }
-
+        // 3. Tag and description matches (prioritized above section titles)
         if (entry.TagsText is not null && entry.TagsText.Contains(phrase, StringComparison.OrdinalIgnoreCase))
         {
-            score += 320;
+            score += 520;
             if (source == "content") source = "tag";
         }
         else if (entry.TagsText is not null && tokens.Any(t => entry.TagsText.Contains(t, StringComparison.OrdinalIgnoreCase)))
         {
-            score += 240;
+            score += 440;
             if (source == "content") source = "tag";
         }
 
         if (entry.TopicDescription is not null && entry.TopicDescription.Contains(phrase, StringComparison.OrdinalIgnoreCase))
         {
-            score += 300;
+            score += 480;
             if (source == "content") source = "description";
         }
 
+        // 4. Section title matches
+        if (entry.SectionTitle is not null)
+        {
+            if (string.Equals(entry.SectionTitle, phrase, StringComparison.OrdinalIgnoreCase))
+            {
+                score += 360;
+                if (source == "content") source = "section-title";
+            }
+            else if (entry.SectionTitle.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+            {
+                score += 300;
+                if (source == "content") source = "section-title";
+            }
+            else if (tokens.All(t => entry.SectionTitle.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            {
+                score += 260;
+                if (source == "content") source = "section-title";
+            }
+        }
+
+        // 5. Internal learning content matches
         if (entry.CategoryName is not null && entry.CategoryName.Contains(phrase, StringComparison.OrdinalIgnoreCase))
         {
             score += 180;
@@ -788,38 +1027,149 @@ public static partial class SearchService
         return (score, source);
     }
 
-    private static string BuildSnippet(LessonSearchEntry entry, string phrase, string[] tokens)
+    private static (int Score, string Source) ScoreSectionEntry(LessonSearchEntry entry, string phrase, string[] tokens)
     {
-        var candidate = !string.IsNullOrWhiteSpace(entry.BodyText)
-            ? entry.BodyText
-            : entry.ObjectivesText ?? entry.TopicDescription ?? entry.TopicTitle;
+        var score = 0;
+        var source = "content";
 
-        var idx = candidate.IndexOf(phrase, StringComparison.OrdinalIgnoreCase);
-        if (idx < 0)
+        if (entry.SectionTitle is not null)
         {
-            foreach (var token in tokens)
+            if (string.Equals(entry.SectionTitle, phrase, StringComparison.OrdinalIgnoreCase))
             {
-                idx = candidate.IndexOf(token, StringComparison.OrdinalIgnoreCase);
-                if (idx >= 0) break;
+                score += 1000;
+                source = "section-title-exact";
+            }
+            else if (entry.SectionTitle.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+            {
+                score += 700;
+                source = "section-title";
+            }
+            else if (tokens.All(t => entry.SectionTitle.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            {
+                score += 650;
+                source = "section-title";
             }
         }
 
-        if (idx < 0)
+        if (entry.ObjectivesText is not null)
         {
-            idx = 0;
+            if (entry.ObjectivesText.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+            {
+                score += 420;
+                if (source == "content") source = "objective";
+            }
+            else if (tokens.All(t => entry.ObjectivesText.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            {
+                score += 360;
+                if (source == "content") source = "objective";
+            }
         }
 
-        var start = Math.Max(0, idx - (SnippetLength / 3));
-        var end = Math.Min(candidate.Length, start + SnippetLength);
-        if (end - start < SnippetLength && start > 0)
+        if (entry.BodyText.Contains(phrase, StringComparison.OrdinalIgnoreCase))
         {
-            start = Math.Max(0, end - SnippetLength);
+            score += 260;
+        }
+        else if (tokens.Any(t => entry.BodyText.Contains(t, StringComparison.OrdinalIgnoreCase)))
+        {
+            score += 160;
         }
 
-        var slice = candidate[start..end].Trim();
-        var prefix = start > 0 ? "…" : string.Empty;
-        var suffix = end < candidate.Length ? "…" : string.Empty;
-        return $"{prefix}{slice}{suffix}";
+        return (score, source);
+    }
+
+    private static (IReadOnlyList<string> Snippets, int MatchCount) BuildSectionSnippets(
+        LessonSearchEntry entry,
+        string phrase,
+        string[] tokens,
+        int maxSnippets)
+    {
+        var snippets = new List<string>();
+        var totalMatches = 0;
+
+        // Pick the primary text source that actually contains the query so snippets are always relevant.
+        string candidate;
+        if (!string.IsNullOrWhiteSpace(entry.BodyText) && ContainsPhraseOrToken(entry.BodyText, phrase, tokens))
+        {
+            candidate = entry.BodyText;
+        }
+        else if (!string.IsNullOrWhiteSpace(entry.ObjectivesText) && ContainsPhraseOrToken(entry.ObjectivesText, phrase, tokens))
+        {
+            candidate = entry.ObjectivesText;
+        }
+        else
+        {
+            candidate = !string.IsNullOrWhiteSpace(entry.BodyText)
+                ? entry.BodyText
+                : entry.ObjectivesText ?? entry.SectionTitle ?? entry.TopicTitle;
+        }
+
+        // Count matches in section title too if it matched there.
+        if (!string.IsNullOrWhiteSpace(entry.SectionTitle) && entry.SectionTitle.Contains(phrase, StringComparison.OrdinalIgnoreCase))
+        {
+            totalMatches += CountOccurrences(entry.SectionTitle, phrase);
+        }
+
+        // Locate non-overlapping snippet windows in candidate text.
+        var usedRanges = new List<(int Start, int End)>();
+        var matchTerm = candidate.Contains(phrase, StringComparison.OrdinalIgnoreCase)
+            ? phrase
+            : tokens.FirstOrDefault(t => candidate.Contains(t, StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrEmpty(matchTerm))
+        {
+            var searchFrom = 0;
+            while (searchFrom < candidate.Length)
+            {
+                var idx = candidate.IndexOf(matchTerm, searchFrom, StringComparison.OrdinalIgnoreCase);
+                if (idx < 0) break;
+
+                totalMatches++;
+                var start = Math.Max(0, idx - (SnippetLength / 3));
+                var end = Math.Min(candidate.Length, start + SnippetLength);
+                if (end - start < SnippetLength && start > 0)
+                {
+                    start = Math.Max(0, end - SnippetLength);
+                }
+
+                var overlaps = usedRanges.Any(r => start < r.End && end > r.Start);
+                if (!overlaps && snippets.Count < maxSnippets)
+                {
+                    var slice = candidate[start..end].Trim();
+                    var prefix = start > 0 ? "…" : string.Empty;
+                    var suffix = end < candidate.Length ? "…" : string.Empty;
+                    snippets.Add($"{prefix}{slice}{suffix}");
+                    usedRanges.Add((start, end));
+                }
+
+                searchFrom = idx + matchTerm.Length;
+            }
+        }
+
+        if (snippets.Count == 0 && !string.IsNullOrWhiteSpace(candidate))
+        {
+            var end = Math.Min(candidate.Length, SnippetLength);
+            var slice = candidate[..end].Trim();
+            snippets.Add(end < candidate.Length ? $"{slice}…" : slice);
+        }
+
+        return (snippets, Math.Max(1, totalMatches));
+    }
+
+    private static bool ContainsPhraseOrToken(string text, string phrase, string[] tokens) =>
+        text.Contains(phrase, StringComparison.OrdinalIgnoreCase)
+        || tokens.Any(t => text.Contains(t, StringComparison.OrdinalIgnoreCase));
+
+    private static int CountOccurrences(string text, string term)
+    {
+        if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(term)) return 0;
+        var count = 0;
+        var idx = 0;
+        while ((idx = text.IndexOf(term, idx, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            count++;
+            idx += term.Length;
+        }
+        return count;
     }
 
     private static string EscapeLike(string value) =>
@@ -838,19 +1188,10 @@ public static partial class SearchService
     private static partial Regex MultiWhitespaceRegex();
 }
 
-public sealed record SearchSectionMatchDto(
-    string DifficultyLevel,
-    string SectionId,
-    string? SectionKind,
-    string SectionTitle,
-    int LessonRevision,
-    string MatchSource,
-    string Snippet,
-    int Score);
-
-public sealed record SearchTopicGroupDto(
+public sealed record GlobalTopicSearchItemDto(
     string TopicId,
     string TopicTitle,
+    string? TopicDescription,
     string? CategoryId,
     string? CategoryName,
     string? CollectionId,
@@ -858,14 +1199,33 @@ public sealed record SearchTopicGroupDto(
     IReadOnlyList<string> Tags,
     int LessonRevision,
     int BestScore,
-    string TopMatchSource,
-    string Snippet,
-    IReadOnlyList<SearchSectionMatchDto> Matches);
+    string TopMatchSource);
 
-public sealed record GlobalSearchResponse(
+public sealed record GlobalTopicSearchResponse(
     string Query,
-    IReadOnlyList<SearchTopicGroupDto> Groups,
+    IReadOnlyList<GlobalTopicSearchItemDto> Items,
     int TotalTopics,
-    int TotalMatches,
+    int Page,
+    int PageSize);
+
+public sealed record TopicSectionSearchMatchDto(
+    string DifficultyLevel,
+    string SectionId,
+    string? SectionKind,
+    string SectionTitle,
+    int LessonRevision,
+    string MatchSource,
+    string Snippet,
+    IReadOnlyList<string> Snippets,
+    int MatchCount,
+    int Score);
+
+public sealed record TopicSearchResponse(
+    string TopicId,
+    string Query,
+    string? Difficulty,
+    int LessonRevision,
+    IReadOnlyList<TopicSectionSearchMatchDto> Items,
+    int TotalSections,
     int Page,
     int PageSize);

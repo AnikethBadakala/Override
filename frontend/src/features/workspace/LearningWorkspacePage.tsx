@@ -36,10 +36,13 @@ import type {
   DifficultyLevel,
   LearnerLessonResponse,
   PersonalNoteItem,
+  TopicSectionSearchMatch,
 } from '../../types';
 import { ProgressBar } from '../../components/DashboardWidgets';
 import { EmptyState, ErrorState, LoadingState, Toast } from '../../components/SharedUI';
 import { AssessmentPanel } from '../../components/workspace/AssessmentPanel';
+import { TopicSearchBar } from '../../components/workspace/TopicSearchBar';
+import { HighlightedText } from '../../components/search/HighlightedText';
 import { ContentBlockRenderer } from '../../components/ContentBlockRenderer';
 import '../../components/workspace/workspace.css';
 
@@ -88,6 +91,11 @@ export function LearningWorkspacePage() {
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const restoredPositionRef = useRef<string>('');
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
+  const readingContentRef = useRef<HTMLDivElement>(null);
+  const [scrollHitSeq, setScrollHitSeq] = useState(0);
+  const initialHasSectionParam = Boolean(searchParams.get('section'));
 
   const loadLesson = useCallback(async (signal?: AbortSignal) => {
     if (!topicId) {
@@ -112,7 +120,7 @@ export function LearningWorkspacePage() {
       setTopicBookmarks(bookmarksRes.filter((b) => b.topicId === data.topicId));
       setNotes(notesRes);
 
-      const requestedLevel = searchParams.get('level') as DifficultyLevel | null;
+      const requestedLevel = searchParamsRef.current.get('level') as DifficultyLevel | null;
       const available = data.document.levels.map((l) => l.level);
       const initialLevel =
         requestedLevel && available.includes(requestedLevel)
@@ -133,7 +141,7 @@ export function LearningWorkspacePage() {
         setLoading(false);
       }
     }
-  }, [topicId, searchParams]);
+  }, [topicId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -328,6 +336,60 @@ export function LearningWorkspacePage() {
     },
     [selectedLevel, setSearchParams],
   );
+
+  const handleNavigateSearchMatch = useCallback(
+    (match: TopicSectionSearchMatch, query: string) => {
+      const targetKey = lessonResponse
+        ? `${lessonResponse.topicId}:${match.difficultyLevel}:${lessonResponse.revision}`
+        : '';
+      if (targetKey) {
+        restoredPositionRef.current = targetKey;
+      }
+      setSelectedLevel(match.difficultyLevel);
+      setActiveStepId(match.sectionId);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('level', match.difficultyLevel);
+          next.set('section', match.sectionId);
+          if (query.trim()) {
+            next.set('hl', query.trim());
+          } else {
+            next.delete('hl');
+          }
+          return next;
+        },
+        { replace: true },
+      );
+      setScrollHitSeq((n) => n + 1);
+    },
+    [lessonResponse, setSearchParams],
+  );
+
+  const handleDismissSearchHighlight = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('hl');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+
+  // Scroll to the first highlighted search match after direct navigation or refresh.
+  useEffect(() => {
+    if (!highlightQuery || !activeSection) return;
+    const timer = window.setTimeout(() => {
+      const container = readingContentRef.current;
+      if (!container) return;
+      const firstHit = container.querySelector('mark.search-highlight');
+      if (firstHit instanceof HTMLElement) {
+        firstHit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [highlightQuery, activeSection, scrollHitSeq]);
 
   const topicLevelBookmark = useMemo(
     () => topicBookmarks.find((b) => (b.bookmarkType ?? 'topic') === 'topic'),
@@ -656,6 +718,14 @@ export function LearningWorkspacePage() {
         </div>
       </header>
 
+      <TopicSearchBar
+        topicId={lessonResponse.topicId}
+        initialQuery={highlightQuery}
+        autoOpenResults={Boolean(highlightQuery) && !initialHasSectionParam}
+        onNavigateMatch={handleNavigateSearchMatch}
+        onDismissHighlight={handleDismissSearchHighlight}
+      />
+
       {currentLevelData.objectives.length > 0 ? (
         <section className="workspace-objectives" aria-label="Learning objectives">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
@@ -835,7 +905,7 @@ export function LearningWorkspacePage() {
 
         <div className="reading-column">
           <article className="reading-card card-surface">
-            <div className="reading-inner">
+            <div className="reading-inner" ref={readingContentRef}>
               {activeStepId === ASSESSMENT_STEP_ID && currentLevelData.assessment ? (
                 <AssessmentPanel
                   assessment={currentLevelData.assessment}
@@ -855,11 +925,19 @@ export function LearningWorkspacePage() {
                         Section {activeStepIndex + 1} of {currentLevelData.sections.length}
                       </span>
                       {highlightQuery ? (
-                        <span className="badge badge-amber" style={{ marginLeft: '0.4rem' }}>
-                          Search match: “{highlightQuery}”
-                        </span>
+                        <button
+                          type="button"
+                          className="badge badge-amber search-match-pill"
+                          onClick={handleDismissSearchHighlight}
+                          title="Clear search highlight"
+                          style={{ marginLeft: '0.4rem', border: 'none', cursor: 'pointer' }}
+                        >
+                          Highlight: “{highlightQuery}” ×
+                        </button>
                       ) : null}
-                      <h2>{activeSection.title}</h2>
+                      <h2>
+                        <HighlightedText text={activeSection.title} query={highlightQuery} />
+                      </h2>
                     </div>
 
                     <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
@@ -891,7 +969,11 @@ export function LearningWorkspacePage() {
                   </p>
 
                   {activeSection.blocks.map((block) => (
-                    <ContentBlockRenderer key={block.id} block={block} />
+                    <ContentBlockRenderer
+                      key={block.id}
+                      block={block}
+                      highlightQuery={highlightQuery}
+                    />
                   ))}
                 </>
               ) : null}
