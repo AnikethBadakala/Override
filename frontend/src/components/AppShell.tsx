@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   Bookmark,
+  BookMarked,
   BookOpen,
   ClipboardCheck,
   Code2,
@@ -34,6 +35,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, adminOnly: false },
   { to: '/library', label: 'Library', icon: BookOpen, end: false, adminOnly: false },
   { to: '/workspace', label: 'Learning Workspace', icon: Code2, end: false, adminOnly: false },
+  { to: '/references', label: 'Reference Library', icon: BookMarked, end: false, adminOnly: false },
   { to: '/projects', label: 'AI Project Lab', icon: FolderGit2, end: false, adminOnly: false },
   { to: '/assessments', label: 'Assessments', icon: ClipboardCheck, end: false, adminOnly: false },
   { to: '/bookmarks', label: 'Bookmarks', icon: Bookmark, end: false, adminOnly: false },

@@ -62,6 +62,14 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
     public DbSet<IndependentAssessmentVersion> IndependentAssessmentVersions => Set<IndependentAssessmentVersion>();
     public DbSet<IndependentAssessmentAttempt> IndependentAssessmentAttempts => Set<IndependentAssessmentAttempt>();
 
+    // Assessment Prompt Templates (Shared, admin-managed)
+    public DbSet<AssessmentPromptTemplate> AssessmentPromptTemplates => Set<AssessmentPromptTemplate>();
+    public DbSet<AssessmentPromptRevision> AssessmentPromptRevisions => Set<AssessmentPromptRevision>();
+
+    // Reference Library (Shared, read-only for learners)
+    public DbSet<ReferenceCategory> ReferenceCategories => Set<ReferenceCategory>();
+    public DbSet<ReferenceDocument> ReferenceDocuments => Set<ReferenceDocument>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         ApplyTimestamps();
@@ -763,6 +771,105 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
             entity.HasIndex(x => new { x.UserId, x.Status });
             entity.HasIndex(x => new { x.UserId, x.SubjectNameNormalized });
             entity.HasIndex(x => new { x.UserId, x.CompletedAtUtc });
+        });
+
+        // Assessment Prompt Templates (Shared, admin-managed)
+        modelBuilder.Entity<AssessmentPromptTemplate>(entity =>
+        {
+            entity.ToTable("assessment_prompt_templates");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Category).IsRequired();
+            entity.Property(x => x.Name).IsRequired();
+            entity.Property(x => x.IsActive).HasDefaultValue(true).IsRequired();
+
+            entity.HasOne(x => x.ActiveRevision)
+                .WithMany()
+                .HasForeignKey(x => x.ActiveRevisionId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(x => x.UpdatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.UpdatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(x => x.Category).IsUnique();
+            entity.HasIndex(x => x.IsActive);
+        });
+
+        modelBuilder.Entity<AssessmentPromptRevision>(entity =>
+        {
+            entity.ToTable("assessment_prompt_revisions");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.TemplateContent).IsRequired();
+            entity.Property(x => x.Status).HasDefaultValue(PromptRevisionStatuses.Draft).IsRequired();
+
+            entity.HasOne(x => x.Template)
+                .WithMany(x => x.Revisions)
+                .HasForeignKey(x => x.TemplateId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(x => x.PublishedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.PublishedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(x => new { x.TemplateId, x.RevisionNumber }).IsUnique();
+            entity.HasIndex(x => new { x.TemplateId, x.Status });
+        });
+
+        // Reference Library (Shared, read-only for learners)
+        modelBuilder.Entity<ReferenceCategory>(entity =>
+        {
+            entity.ToTable("reference_categories");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Name).IsRequired();
+            entity.Property(x => x.Slug).IsRequired();
+            entity.Property(x => x.DisplayOrder).HasDefaultValue(0).IsRequired();
+
+            entity.HasIndex(x => x.Slug).IsUnique();
+            entity.HasIndex(x => x.DisplayOrder);
+        });
+
+        modelBuilder.Entity<ReferenceDocument>(entity =>
+        {
+            entity.ToTable("reference_documents");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Title).IsRequired();
+            entity.Property(x => x.Slug).IsRequired();
+            entity.Property(x => x.TagsJson).HasColumnType("jsonb").HasDefaultValue("[]").IsRequired();
+            entity.Property(x => x.Status).HasDefaultValue(ReferenceDocumentStatuses.Draft).IsRequired();
+            entity.Property(x => x.MarkdownContent).IsRequired();
+            entity.Property(x => x.ContentHash).IsRequired();
+
+            entity.HasOne(x => x.Category)
+                .WithMany(x => x.Documents)
+                .HasForeignKey(x => x.CategoryId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.UploadedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.UploadedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(x => x.UpdatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.UpdatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(x => x.PublishedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.PublishedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(x => x.CategoryId);
+            entity.HasIndex(x => x.Status);
+            entity.HasIndex(x => x.Title);
+            entity.HasIndex(x => new { x.Status, x.UpdatedAtUtc });
         });
     }
 }

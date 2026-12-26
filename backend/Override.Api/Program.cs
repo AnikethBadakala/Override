@@ -19,6 +19,8 @@ using Override.Api.Learning;
 using Override.Api.Lessons;
 using Override.Api.Library;
 using Override.Api.Projects;
+using Override.Api.Prompts;
+using Override.Api.References;
 using Override.Api.Search;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -1717,6 +1719,8 @@ app.MapSearchEndpoints();
 app.MapAnalyticsEndpoints();
 app.MapUserDataManagementEndpoints();
 app.MapIndependentAssessmentEndpoints();
+app.MapAssessmentPromptEndpoints();
+app.MapReferenceLibraryEndpoints();
 
 app.Run();
 

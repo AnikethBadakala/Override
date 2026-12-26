@@ -9,6 +9,7 @@ import {
   Play,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -259,9 +260,14 @@ export function AssessmentsPage() {
             Isolated from Knowledge Library XP and streaks.
           </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => openCreateModal()}>
-          <Plus size={16} /> Create Assessment
-        </button>
+        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <Link to="/assessments/prompts" className="btn btn-secondary">
+            <Sparkles size={16} /> Generate Assessment Prompt
+          </Link>
+          <button type="button" className="btn btn-primary" onClick={() => openCreateModal()}>
+            <Plus size={16} /> Create Assessment
+          </button>
+        </div>
       </header>
 
       {/* Personal Summary Row */}
