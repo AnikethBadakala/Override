@@ -91,10 +91,27 @@
 - Command: `dotnet ef migrations has-pending-model-changes --project backend/Override.Api --startup-project backend/Override.Api --no-build`
 - Result: **`No changes have been made to the model since the last migration.`**
 
-### Production Migration, Backup, Push & Deployment Status — **BLOCKED (Safely Held)**
-- **Blocker:** Production database connection credentials (`DATABASE_URL` / `OVERRIDE_MIGRATION_CONNECTION`) and PostgreSQL backup/client binaries (`pg_dump`, `psql`) are **not present** in this shell environment.
-- Per Sections 13, 16, and 18, production migration, backup verification, historical payload cleanup, push to `origin/main`, and Render/Cloudflare Pages deployment were **NOT executed** to avoid deploying application code referencing new columns (`ReferenceType`, `ExternalUrl`, `PayloadPurged`, `PayloadPurgedAtUtc`) before the production database schema is migrated.
-- Storage usage before/after production cleanup could not be measured here and must be recorded when Section A–C of `cleanup-superseded-lesson-payloads.sql` are run against production.
+### Production Migration, Backup, Push & Deployment Status — **COMPLETED**
+- **Database:** Supabase PostgreSQL 17.12 (`aws-0-ap-south-1.pooler.supabase.com`, `PGSSLMODE=verify-full` with `F:\Override-Certificates\prod-ca-2021.crt`)
+- **Pre-Migration Backup (Verified):**
+  - File: `F:\Override-Backups\override_pre_simplification_20261226_184141.dump`
+  - Size: `1,649,719` bytes
+  - SHA-256: `3ab9449f7a7ae1920e0fed22f8b9e1c5d49f06ca69bce81d2d7e4cfad2ee1c9d`
+  - TOC entries verified via `pg_restore --list`: **`291`**
+- **Migration Applied:** `20261226130515_SimplifyReferencesAndMetadataOnlyLessons` via `backend/sql/simplification-and-metadata-only.sql` (`ON_ERROR_STOP=1`, transactional, succeeded).
+- **Superseded Payload Cleanup Executed:**
+  - `UPDATE 2` rows (`TOP-944BBA8E117DAAF5` Rev 1 and Rev 2).
+  - Foreign-key check: `attempts_on_superseded = 0`.
+  - **Logical `DocumentJson` before cleanup:** `1,655,149` bytes (`1,616 kB`) across 4 rows.
+    - `TOP-9281F1B82AF8EF39` Rev 1 (Active): `198,734` bytes — kept
+    - `TOP-944BBA8E117DAAF5` Rev 1 (Superseded): `1,051,723` bytes — purged to `"{}"`
+    - `TOP-944BBA8E117DAAF5` Rev 2 (Superseded): `202,336` bytes — purged to `"{}"`
+    - `TOP-944BBA8E117DAAF5` Rev 3 (Active): `202,356` bytes — kept
+  - **Logical `DocumentJson` after cleanup:** `401,094` bytes (`392 kB`).
+  - **Logical payload removed:** **`1,254,055` bytes (~`1.20 MB` / `75.8%` reduction)**.
+  - **Physical disk size (before / after):** `db_total_size = 44 MB`, `override.lessons = 776 kB` (`8192 bytes` heap + `768 kB` TOAST/indexes). Unchanged immediately because no disruptive `VACUUM FULL` was executed; autovacuum marks dead tuples reusable for future writes.
+- **Data Preservation Verified:** `users=2`, `lessons_rows=4` (`active_with_payload=2`, `purged_metadata_only=2`, `unpurged_superseded=0`), `ref_docs=1` (`Load Balancer - Revise`, `ReferenceType=markdown`, `Status=Published`), `projects=1`, `attempts=1`, `topic_progress=2`, `section_progress=7`, `bookmarks=1`, `notes=1`.
+- **Runtime Role Verification:** `override_app_runtime` verified read access to new columns (`ref_ok=1`, `lessons_ok=4`).
 
 ---
 
@@ -126,8 +143,8 @@
 
 ---
 
-## 6. Git Commit Status
-- Local commit created on `main` (not pushed to `origin/main` pending production migration).
+## 6. Git Commit & Push Status
+- Implementation commit `512dcff` committed and pushed to `origin/main` after successful production migration and cleanup.
 - Unrelated untracked file `docs/reports/final-production-readiness-prompts-references-20261226.md` was preserved untouched.
 
 ---
