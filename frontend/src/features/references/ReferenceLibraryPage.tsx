@@ -325,11 +325,11 @@ export function ReferenceLibraryPage() {
                   </div>
 
                   <div className="ref-card-footer">
-                    <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                    <div className="ref-card-actions">
                       {doc.canEdit ? (
                         <button
                           type="button"
-                          className="btn btn-ghost"
+                          className="btn btn-ghost btn-sm"
                           onClick={() => openEdit(doc)}
                           aria-label={`Edit ${doc.title}`}
                           title="Edit"
@@ -340,7 +340,7 @@ export function ReferenceLibraryPage() {
                       {doc.canDelete ? (
                         <button
                           type="button"
-                          className="btn btn-ghost"
+                          className="btn btn-ghost btn-sm"
                           onClick={() => setDeleteTarget(doc)}
                           aria-label={`Delete ${doc.title}`}
                           title="Delete"
@@ -356,12 +356,12 @@ export function ReferenceLibraryPage() {
                         href={safeUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="btn btn-primary"
+                        className="btn btn-primary btn-sm"
                       >
                         Open Link <ExternalLink size={14} />
                       </a>
                     ) : (
-                      <Link to={`/references/${doc.id}`} className="btn btn-primary">
+                      <Link to={`/references/${doc.id}`} className="btn btn-primary btn-sm">
                         Open
                       </Link>
                     )}
