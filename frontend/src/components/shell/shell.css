@@ -1,5 +1,7 @@
 .app-shell {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--color-nav-bg);
@@ -8,6 +10,7 @@
 
 .topbar {
   height: var(--topbar-height);
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -15,8 +18,7 @@
   padding: 0 1rem;
   background: var(--color-nav-bg);
   color: var(--color-nav-text);
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 40;
 }
 
@@ -218,17 +220,23 @@
 
 .app-body {
   flex: 1;
+  min-height: 0;
   display: flex;
   min-width: 0;
+  overflow: hidden;
   padding: 0 0.75rem 0.75rem 0;
 }
 
 .sidebar {
   width: var(--sidebar-width);
   flex-shrink: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  gap: 0.75rem;
   padding: 0.65rem 0.75rem 1rem;
   background: var(--color-nav-bg);
   color: var(--color-nav-text);
@@ -241,12 +249,19 @@
 
 .sidebar-mobile-header {
   display: none;
+  flex-shrink: 0;
 }
 
 .sidebar-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
+  padding-right: 0.1rem;
 }
 
 .sidebar-link {
@@ -289,6 +304,7 @@
 }
 
 .sidebar-footer {
+  flex-shrink: 0;
   padding: 0.9rem;
   border-radius: var(--radius-lg);
   background: rgba(255, 255, 255, 0.05);
@@ -316,11 +332,15 @@
 .main-canvas {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   background: var(--color-canvas);
   border: 1px solid var(--color-container-border);
   border-radius: var(--radius-2xl);
   padding: 1.5rem;
+  overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   box-shadow: var(--shadow-sm);
 }
 
@@ -378,6 +398,7 @@
     top: 0;
     left: 0;
     bottom: 0;
+    height: auto;
     z-index: 55;
     width: 260px;
     transform: translateX(-105%);

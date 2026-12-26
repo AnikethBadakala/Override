@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://override.local/schemas/assessment-v1.0.schema.json",
+  "title": "OVERRIDE Independent Assessment Schema V1.0",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schemaVersion", "category", "title", "questions"],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "category": {
+      "type": "string",
+      "enum": ["mcq", "code_snippets", "scenario_based"]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "suggestedTopic": {
+      "type": ["string", "null"],
+      "maxLength": 200
+    },
+    "description": {
+      "type": ["string", "null"],
+      "maxLength": 2000
+    },
+    "difficulty": {
+      "type": "string",
+      "enum": ["beginner", "intermediate", "advanced"],
+      "default": "intermediate"
+    },
+    "estimatedMinutes": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "maximum": 600
+    },
+    "passingPercentage": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 100
+    },
+    "instructions": {
+      "type": ["string", "null"],
+      "maxLength": 2000
+    },
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "question", "explanation"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["single_choice", "multiple_choice", "typed_output", "scenario_descriptive"]
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "context": {
+            "type": ["string", "null"],
+            "maxLength": 8000
+          },
+          "requirements": {
+            "type": "array",
+            "maxItems": 20,
+            "items": { "type": "string", "maxLength": 500 }
+          },
+          "constraints": {
+            "type": "array",
+            "maxItems": 20,
+            "items": { "type": "string", "maxLength": 500 }
+          },
+          "codeSnippet": {
+            "$ref": "#/$defs/codeSnippet"
+          },
+          "codeSnippets": {
+            "type": "array",
+            "maxItems": 5,
+            "items": { "$ref": "#/$defs/codeSnippet" }
+          },
+          "diagram": {
+            "type": "object",
+            "required": ["format", "source"],
+            "properties": {
+              "format": { "type": "string", "const": "mermaid" },
+              "caption": { "type": ["string", "null"], "maxLength": 200 },
+              "source": { "type": "string", "minLength": 1, "maxLength": 15000 }
+            }
+          },
+          "tables": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "required": ["headers", "rows"],
+              "properties": {
+                "caption": { "type": ["string", "null"], "maxLength": 200 },
+                "headers": { "type": "array", "minItems": 1, "maxItems": 12, "items": { "type": "string", "maxLength": 200 } },
+                "rows": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          },
+          "options": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "required": ["id", "text"],
+              "properties": {
+                "id": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,80}$" },
+                "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+                "codeSnippet": { "$ref": "#/$defs/codeSnippet" }
+              }
+            }
+          },
+          "correctOptionIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "items": { "type": "string" }
+          },
+          "acceptableAnswers": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": { "type": "string", "maxLength": 10000 }
+          },
+          "caseSensitive": {
+            "type": "boolean",
+            "default": true
+          },
+          "trimWhitespace": {
+            "type": "boolean",
+            "default": true
+          },
+          "normalizeLineEndings": {
+            "type": "boolean",
+            "default": true
+          },
+          "answerPlaceholder": {
+            "type": ["string", "null"],
+            "maxLength": 200
+          },
+          "referenceSolution": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "evaluationCriteria": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 15,
+            "items": { "type": "string", "maxLength": 500 }
+          },
+          "expectedDecisions": {
+            "type": "array",
+            "maxItems": 15,
+            "items": { "type": "string", "maxLength": 500 }
+          },
+          "alternativeApproaches": {
+            "type": "array",
+            "maxItems": 10,
+            "items": { "type": "string", "maxLength": 1000 }
+          },
+          "tradeOffs": {
+            "type": "array",
+            "maxItems": 15,
+            "items": { "type": "string", "maxLength": 500 }
+          },
+          "commonMistakes": {
+            "type": "array",
+            "maxItems": 15,
+            "items": { "type": "string", "maxLength": 500 }
+          },
+          "marks": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100,
+            "default": 1
+          },
+          "explanation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "codeSnippet": {
+      "type": "object",
+      "required": ["language", "code"],
+      "properties": {
+        "label": { "type": ["string", "null"], "maxLength": 120 },
+        "language": { "type": "string", "maxLength": 40 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 20000 }
+      }
+    }
+  }
+}

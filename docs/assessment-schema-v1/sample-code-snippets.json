@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "1.0",
+  "category": "code_snippets",
+  "title": "C# Async/Await and LINQ Output Analysis",
+  "suggestedTopic": "C# Async/Await",
+  "description": "Analyze execution order, deferred execution, and runtime output without compiling or running the code.",
+  "difficulty": "intermediate",
+  "estimatedMinutes": 12,
+  "passingPercentage": 70,
+  "instructions": "Predict the exact output or select the correct behavior for each snippet.",
+  "questions": [
+    {
+      "id": "cs-code-01",
+      "type": "typed_output",
+      "question": "What exact output is printed to the console?",
+      "codeSnippet": {
+        "label": "Deferred Execution",
+        "language": "csharp",
+        "code": "var nums = new List<int> { 1, 2, 3 };\nvar query = nums.Where(n => n > 1);\nnums.Add(4);\nConsole.WriteLine(string.Join(\",\", query));"
+      },
+      "acceptableAnswers": ["2,3,4"],
+      "caseSensitive": true,
+      "trimWhitespace": true,
+      "normalizeLineEndings": true,
+      "answerPlaceholder": "e.g. 2,3",
+      "marks": 2,
+      "explanation": "LINQ Where() uses deferred execution. Adding 4 happens before enumeration inside string.Join(), so the output is 2,3,4."
+    },
+    {
+      "id": "cs-code-02",
+      "type": "single_choice",
+      "question": "What is the primary risk of calling `.Result` on an uncompleted `Task` inside an ASP.NET synchronization context?",
+      "codeSnippet": {
+        "label": "Sync-over-Async",
+        "language": "csharp",
+        "code": "public string Load()\n{\n    return GetDataAsync().Result;\n}"
+      },
+      "options": [
+        { "id": "a", "text": "Thread pool starvation or deadlock" },
+        { "id": "b", "text": "Compile-time error CS4033" },
+        { "id": "c", "text": "Automatic retry with exponential backoff" },
+        { "id": "d", "text": "Zero runtime impact" }
+      ],
+      "correctOptionIds": ["a"],
+      "marks": 2,
+      "explanation": "Blocking synchronously on an async task wastes a thread-pool thread and can deadlock when a SynchronizationContext must resume the continuation."
+    }
+  ]
+}

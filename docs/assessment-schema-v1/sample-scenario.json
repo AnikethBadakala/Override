@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "1.0",
+  "category": "scenario_based",
+  "title": "High-Latency Checkout API Incident Response",
+  "suggestedTopic": "Distributed Systems",
+  "description": "Diagnose and remediate a production checkout latency spike under flash-sale traffic.",
+  "difficulty": "advanced",
+  "estimatedMinutes": 20,
+  "passingPercentage": 60,
+  "instructions": "Write your proposed architecture and troubleshooting plan. After submitting, compare against the reference solution and self-evaluate honestly.",
+  "questions": [
+    {
+      "id": "ds-scen-01",
+      "type": "scenario_descriptive",
+      "question": "During a flash sale, P99 latency on POST /api/checkout jumped from 180ms to 8.4s while CPU stayed at 35%. Outline your root-cause diagnosis, immediate mitigation, and long-term architectural fix.",
+      "context": "Checkout synchronously calls InventoryDB (PostgreSQL), PaymentGateway (external HTTPS), and EmailService (SMTP) in sequence inside a single database transaction.",
+      "requirements": [
+        "Preserve inventory consistency (no overselling).",
+        "Eliminate duplicate payment charges on client retries.",
+        "Keep P99 checkout API latency under 500ms at peak load."
+      ],
+      "constraints": [
+        "No paid third-party queueing SaaS; prefer existing PostgreSQL + open-source workers.",
+        "Must support safe rollback."
+      ],
+      "diagram": {
+        "format": "mermaid",
+        "caption": "Current Checkout Flow",
+        "source": "flowchart LR\n  Client --> CheckoutAPI\n  CheckoutAPI --> DB[(PostgreSQL Tx)]\n  DB --> PaymentGateway\n  PaymentGateway --> EmailService"
+      },
+      "tables": [
+        {
+          "caption": "Observed Latency Breakdown",
+          "headers": ["Step", "Normal P99", "Peak P99"],
+          "rows": [
+            ["Inventory Lock", "25ms", "4100ms"],
+            ["Payment HTTPS", "120ms", "3800ms"],
+            ["Email SMTP", "35ms", "500ms"]
+          ]
+        }
+      ],
+      "referenceSolution": "1) Immediate mitigation: Remove EmailService and PaymentGateway HTTPS calls from inside the PostgreSQL transaction so row locks are not held across external I/O. Add strict timeouts and circuit breakers around PaymentGateway.\n2) Consistency & Idempotency: Use an Idempotency-Key column on orders/payments and an atomic conditional UPDATE (stock = stock - qty WHERE stock >= qty) or short-lived reservation record.\n3) Async decouple: Commit order + outbox event in one fast local DB transaction; dispatch confirmation emails via a background outbox worker.",
+      "evaluationCriteria": [
+        "Identifies holding database locks across external network I/O as the primary bottleneck.",
+        "Moves EmailService out of the synchronous checkout path using an outbox or queue.",
+        "Includes idempotency keys to protect against duplicate payment charges.",
+        "Explains trade-offs such as eventual consistency for email confirmation."
+      ],
+      "expectedDecisions": [
+        "Shorten DB transaction boundaries strictly to local writes.",
+        "Introduce idempotency key enforcement before external payment charge.",
+        "Adopt transactional outbox pattern for reliable async notifications."
+      ],
+      "alternativeApproaches": [
+        "Two-phase reservation with TTL expiry worker for high-contention flash sales."
+      ],
+      "tradeOffs": [
+        "Outbox introduces slight delay before confirmation email arrives.",
+        "Reservation TTL adds cleanup complexity in exchange for avoiding long locks."
+      ],
+      "commonMistakes": [
+        "Scaling API containers horizontally without shortening DB lock duration.",
+        "Adding blind retries on PaymentGateway without idempotency keys."
+      ],
+      "marks": 10,
+      "explanation": "Low CPU paired with high latency is classic lock/I/O wait contention. Keeping external HTTPS and SMTP calls inside a DB transaction starves connection pools and amplifies lock wait times."
+    }
+  ]
+}

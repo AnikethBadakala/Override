@@ -9,7 +9,9 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Override.Api.Admin;
 using Override.Api.Analytics;
+using Override.Api.Assessments;
 using Override.Api.Auth;
 using Override.Api.Catalog;
 using Override.Api.Data;
@@ -1713,6 +1715,8 @@ app.MapContentLifecycleEndpoints();
 app.MapProjectEndpoints();
 app.MapSearchEndpoints();
 app.MapAnalyticsEndpoints();
+app.MapUserDataManagementEndpoints();
+app.MapIndependentAssessmentEndpoints();
 
 app.Run();
 

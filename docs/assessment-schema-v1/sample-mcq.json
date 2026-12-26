@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "1.0",
+  "category": "mcq",
+  "title": "Entity Framework Core Fundamentals Check",
+  "suggestedTopic": "Entity Framework Core",
+  "description": "Verify core concepts around change tracking, query execution, and loading strategies.",
+  "difficulty": "intermediate",
+  "estimatedMinutes": 10,
+  "passingPercentage": 70,
+  "instructions": "Select the best answer(s) for each question. Multiple-choice questions require an exact match for marks.",
+  "questions": [
+    {
+      "id": "ef-mcq-01",
+      "type": "single_choice",
+      "question": "Which method reduces memory overhead for read-only EF Core queries by disabling change tracking?",
+      "options": [
+        { "id": "a", "text": "AsNoTracking()" },
+        { "id": "b", "text": "IgnoreQueryFilters()" },
+        { "id": "c", "text": "FromSqlRaw()" },
+        { "id": "d", "text": "AsSplitQuery()" }
+      ],
+      "correctOptionIds": ["a"],
+      "marks": 2,
+      "explanation": "AsNoTracking() instructs EF Core not to create change-tracker snapshots for returned entities, improving throughput and lowering memory usage on read-only paths."
+    },
+    {
+      "id": "ef-mcq-02",
+      "type": "multiple_choice",
+      "question": "Which of the following strategies can help eliminate N+1 query problems in EF Core? (Select all that apply.)",
+      "options": [
+        { "id": "a", "text": "Eager loading with Include()" },
+        { "id": "b", "text": "Projecting only required fields with Select()" },
+        { "id": "c", "text": "Enabling lazy loading proxies on every navigation property" },
+        { "id": "d", "text": "Explicitly batching lookups by ID list" }
+      ],
+      "correctOptionIds": ["a", "b", "d"],
+      "marks": 3,
+      "explanation": "Include(), projection with Select(), and batched lookups fetch related data in a controlled number of SQL queries. Enabling lazy loading typically introduces N+1 queries when iterating collections."
+    }
+  ]
+}

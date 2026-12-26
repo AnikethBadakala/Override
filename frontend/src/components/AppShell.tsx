@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import {
   Bookmark,
   BookOpen,
+  ClipboardCheck,
   Code2,
   Flame,
   FolderGit2,
@@ -34,6 +35,7 @@ const NAV_ITEMS = [
   { to: '/library', label: 'Library', icon: BookOpen, end: false, adminOnly: false },
   { to: '/workspace', label: 'Learning Workspace', icon: Code2, end: false, adminOnly: false },
   { to: '/projects', label: 'AI Project Lab', icon: FolderGit2, end: false, adminOnly: false },
+  { to: '/assessments', label: 'Assessments', icon: ClipboardCheck, end: false, adminOnly: false },
   { to: '/bookmarks', label: 'Bookmarks', icon: Bookmark, end: false, adminOnly: false },
   { to: '/my-learning', label: 'My Learning', icon: GraduationCap, end: false, adminOnly: false },
   { to: '/admin', label: 'Admin', icon: ShieldCheck, end: false, adminOnly: true },

@@ -57,6 +57,11 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
     public DbSet<UserProjectTaskProgress> UserProjectTaskProgress => Set<UserProjectTaskProgress>();
     public DbSet<ProjectBookmark> ProjectBookmarks => Set<ProjectBookmark>();
 
+    // Independent Assessment Module (Private per-user)
+    public DbSet<IndependentAssessment> IndependentAssessments => Set<IndependentAssessment>();
+    public DbSet<IndependentAssessmentVersion> IndependentAssessmentVersions => Set<IndependentAssessmentVersion>();
+    public DbSet<IndependentAssessmentAttempt> IndependentAssessmentAttempts => Set<IndependentAssessmentAttempt>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         ApplyTimestamps();
@@ -680,6 +685,84 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
 
             entity.HasIndex(x => new { x.UserId, x.ProjectId }).IsUnique();
             entity.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
+        });
+
+        // Independent Assessment Module
+        modelBuilder.Entity<IndependentAssessment>(entity =>
+        {
+            entity.ToTable("independent_assessments");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.SubjectName).IsRequired();
+            entity.Property(x => x.SubjectNameNormalized).IsRequired();
+            entity.Property(x => x.Category).IsRequired();
+            entity.Property(x => x.Title).IsRequired();
+            entity.Property(x => x.Difficulty).HasDefaultValue("intermediate").IsRequired();
+            entity.Property(x => x.SchemaVersion).HasDefaultValue("1.0").IsRequired();
+            entity.Property(x => x.ContentHash).IsRequired();
+            entity.Property(x => x.IsRemoved).HasDefaultValue(false).IsRequired();
+
+            entity.HasOne(x => x.OwnerUser)
+                .WithMany()
+                .HasForeignKey(x => x.OwnerUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(x => new { x.OwnerUserId, x.IsRemoved, x.CreatedAtUtc });
+            entity.HasIndex(x => new { x.OwnerUserId, x.SubjectNameNormalized });
+            entity.HasIndex(x => new { x.OwnerUserId, x.Category });
+        });
+
+        modelBuilder.Entity<IndependentAssessmentVersion>(entity =>
+        {
+            entity.ToTable("independent_assessment_versions");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.QuestionsJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(x => x.AnswerKeysJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(x => x.ContentHash).IsRequired();
+
+            entity.HasOne(x => x.Assessment)
+                .WithMany(x => x.Versions)
+                .HasForeignKey(x => x.AssessmentId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(x => new { x.AssessmentId, x.Version }).IsUnique();
+        });
+
+        modelBuilder.Entity<IndependentAssessmentAttempt>(entity =>
+        {
+            entity.ToTable("independent_assessment_attempts");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.SubjectName).IsRequired();
+            entity.Property(x => x.SubjectNameNormalized).IsRequired();
+            entity.Property(x => x.AssessmentTitle).IsRequired();
+            entity.Property(x => x.Category).IsRequired();
+            entity.Property(x => x.Difficulty).IsRequired();
+            entity.Property(x => x.Status).HasDefaultValue(IndependentAssessmentAttemptStatuses.InProgress).IsRequired();
+            entity.Property(x => x.ScoringMethod).HasDefaultValue(IndependentAssessmentScoringMethods.Automatic).IsRequired();
+            entity.Property(x => x.AnswersJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(x => x.FlaggedQuestionIdsJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(x => x.SelfEvaluationsJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(x => x.ResultSnapshotJson).HasColumnType("jsonb");
+            entity.Property(x => x.ConcurrencyVersion).IsConcurrencyToken().HasDefaultValue(1).IsRequired();
+
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Assessment)
+                .WithMany(x => x.Attempts)
+                .HasForeignKey(x => x.AssessmentId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.AssessmentVersion)
+                .WithMany()
+                .HasForeignKey(x => x.AssessmentVersionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(x => new { x.UserId, x.AssessmentId, x.AttemptNumber }).IsUnique();
+            entity.HasIndex(x => new { x.UserId, x.Status });
+            entity.HasIndex(x => new { x.UserId, x.SubjectNameNormalized });
+            entity.HasIndex(x => new { x.UserId, x.CompletedAtUtc });
         });
     }
 }

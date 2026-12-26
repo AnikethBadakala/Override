@@ -4,6 +4,9 @@ import { ShieldAlert } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { LoadingState } from '../components/SharedUI';
 import { AdminPage } from '../features/admin/AdminPage';
+import { AssessmentsPage } from '../features/assessments/AssessmentsPage';
+import { AssessmentAttemptPage } from '../features/assessments/AssessmentAttemptPage';
+import { AssessmentResultPage } from '../features/assessments/AssessmentResultPage';
 import { AuthPage } from '../features/auth/AuthPage';
 import { BookmarksPage } from '../features/bookmarks/BookmarksPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
@@ -70,6 +73,9 @@ function ProtectedRoutes() {
         <Route path="/workspace/:topicId" element={<LearningWorkspacePage />} />
         <Route path="/projects" element={<ProjectLabPage />} />
         <Route path="/projects/:projectId" element={<ProjectWorkspacePage />} />
+        <Route path="/assessments" element={<AssessmentsPage />} />
+        <Route path="/assessments/attempts/:attemptId" element={<AssessmentAttemptPage />} />
+        <Route path="/assessments/attempts/:attemptId/result" element={<AssessmentResultPage />} />
         <Route path="/bookmarks" element={<BookmarksPage />} />
         <Route path="/my-learning" element={<MyLearningPage />} />
         <Route

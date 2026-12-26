@@ -45,6 +45,7 @@ import type {
 } from '../../types';
 import { ProgressBar } from '../../components/DashboardWidgets';
 import { EmptyState, LoadingState, Modal, Toast } from '../../components/SharedUI';
+import { AssessmentHistoryView } from '../assessments/AssessmentHistoryView';
 import './my-learning.css';
 
 const TABS = [
@@ -542,38 +543,50 @@ export function MyLearningPage() {
       ) : null}
 
       {!loading && activeTab === 'assessments' ? (
-        <section className="bento-card">
-          <div className="bento-card-header">
-            <h2>Assessment History</h2>
-            <span className="badge badge-neutral">
-              {assessments ? `${assessments.totalCount} attempt${assessments.totalCount === 1 ? '' : 's'}` : '0'}
-            </span>
-          </div>
-          {!assessments || assessments.items.length === 0 ? (
-            <EmptyState
-              icon={<ClipboardCheck size={22} />}
-              title="No assessment attempts yet"
-              description="Submit a mandatory level assessment inside any published lesson to see your history here."
-            />
-          ) : (
-            <div className="revision-list">
-              {assessments.items.map((a) => (
-                <div key={a.id} className="revision-item">
-                  <div className="revision-info">
-                    <strong>{a.topicTitle}</strong>
-                    <span>
-                      {a.difficultyLevel} · Rev {a.lessonRevision} · {a.correctCount}/{a.totalCount} ·{' '}
-                      {new Date(a.submittedAtUtc).toLocaleString()}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <section className="bento-card">
+            <div className="bento-card-header">
+              <h2>Independent Assessments (By Subject)</h2>
+              <Link to="/assessments" className="badge badge-lavender">
+                Open Assessments
+              </Link>
+            </div>
+            <AssessmentHistoryView onToast={(m) => setToastMsg(m)} />
+          </section>
+
+          <section className="bento-card">
+            <div className="bento-card-header">
+              <h2>Knowledge Library Lesson Assessments</h2>
+              <span className="badge badge-neutral">
+                {assessments ? `${assessments.totalCount} attempt${assessments.totalCount === 1 ? '' : 's'}` : '0'}
+              </span>
+            </div>
+            {!assessments || assessments.items.length === 0 ? (
+              <EmptyState
+                icon={<ClipboardCheck size={22} />}
+                title="No lesson assessment attempts yet"
+                description="Submit a mandatory level assessment inside any published lesson to see your history here."
+              />
+            ) : (
+              <div className="revision-list">
+                {assessments.items.map((a) => (
+                  <div key={a.id} className="revision-item">
+                    <div className="revision-info">
+                      <strong>{a.topicTitle}</strong>
+                      <span>
+                        {a.difficultyLevel} · Rev {a.lessonRevision} · {a.correctCount}/{a.totalCount} ·{' '}
+                        {new Date(a.submittedAtUtc).toLocaleString()}
+                      </span>
+                    </div>
+                    <span className={`badge ${a.passed ? 'badge-success' : 'badge-danger'}`}>
+                      {a.scorePercent}% · {a.passed ? 'Passed' : 'Failed'}
                     </span>
                   </div>
-                  <span className={`badge ${a.passed ? 'badge-success' : 'badge-danger'}`}>
-                    {a.scorePercent}% · {a.passed ? 'Passed' : 'Failed'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       ) : null}
 
       {!loading && activeTab === 'achievements' ? (

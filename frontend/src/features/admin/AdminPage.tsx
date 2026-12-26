@@ -12,7 +12,9 @@ import {
   History,
   KeyRound,
   Layers,
+  MoreVertical,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldCheck,
   Trash2,
@@ -74,6 +76,8 @@ import {
 import { ContentLifecyclePanel } from './ContentLifecyclePanel';
 import { UnifiedTopicsPanel } from './UnifiedTopicsPanel';
 import { ProjectManagementAdmin } from './ProjectManagementAdmin';
+import { UserDataActionModal, type UserDataActionMode } from './UserDataActionModal';
+import { AdminAssessmentSummariesPanel } from './AdminAssessmentSummariesPanel';
 import './admin.css';
 
 const LearningAnalyticsPanel = lazy(() =>
@@ -84,7 +88,7 @@ const ProjectAnalyticsPanel = lazy(() =>
 );
 
 type AdminTab = 'users' | 'content' | 'projects' | 'analytics';
-type AnalyticsSubTab = 'knowledge' | 'projects';
+type AnalyticsSubTab = 'knowledge' | 'projects' | 'assessments';
 type ContentSubTab = 'categories' | 'topics' | 'import-v2' | 'manage' | 'lifecycle' | 'lessons' | 'catalog' | 'availability' | 'history';
 
 const ACCESS_ID_HINT =
@@ -134,6 +138,11 @@ export function AdminPage() {
   const [showReplacementId, setShowReplacementId] = useState(false);
   const [replaceError, setReplaceError] = useState<string | null>(null);
   const [replacing, setReplacing] = useState(false);
+
+  // User data management menu & modal state
+  const [openMenuUserId, setOpenMenuUserId] = useState<string | null>(null);
+  const [userActionTarget, setUserActionTarget] = useState<AdminUserSummary | null>(null);
+  const [userActionMode, setUserActionMode] = useState<UserDataActionMode>('reset');
 
   // Catalog Stats & CSV Import state
   const [, setCatalogStats] = useState<AdminCatalogStats | null>(null);
@@ -399,6 +408,7 @@ export function AdminPage() {
   const handleToggleStatus = async (user: AdminUserSummary) => {
     setBusyUserId(user.id);
     setUsersError(null);
+    setOpenMenuUserId(null);
     try {
       const nextActive = !user.isActive;
       const result = await updateUserStatus(user.id, nextActive);
@@ -413,6 +423,12 @@ export function AdminPage() {
     } finally {
       setBusyUserId(null);
     }
+  };
+
+  const openUserDataModal = (user: AdminUserSummary, mode: UserDataActionMode) => {
+    setOpenMenuUserId(null);
+    setUserActionMode(mode);
+    setUserActionTarget(user);
   };
 
   // --- Catalog CSV Import handlers ---
@@ -644,15 +660,26 @@ export function AdminPage() {
             >
               <FolderGit2 size={15} /> AI Project Lab
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={analyticsSubTab === 'assessments'}
+              className={`admin-tab ${analyticsSubTab === 'assessments' ? 'active' : ''}`}
+              onClick={() => setAnalyticsSubTab('assessments')}
+            >
+              <BarChart3 size={15} /> Independent Assessments
+            </button>
           </div>
           {analyticsSubTab === 'knowledge' ? (
             <Suspense fallback={<LoadingState label="Loading Learning Analytics..." />}>
               <LearningAnalyticsPanel />
             </Suspense>
-          ) : (
+          ) : analyticsSubTab === 'projects' ? (
             <Suspense fallback={<LoadingState label="Loading AI Project Lab Analytics..." />}>
               <ProjectAnalyticsPanel />
             </Suspense>
+          ) : (
+            <AdminAssessmentSummariesPanel />
           )}
         </div>
       ) : activeTab === 'users' ? (
@@ -812,11 +839,11 @@ export function AdminPage() {
                               ? new Date(user.lastLoginAtUtc).toLocaleString()
                               : 'Never'}
                           </td>
-                          <td>
-                            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                          <td className="col-actions" style={{ position: 'relative' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                               <button
                                 type="button"
-                                className="btn btn-secondary"
+                                className="btn btn-secondary btn-sm"
                                 disabled={isBusy}
                                 onClick={() => openReplaceModal(user)}
                                 title="Manually replace Access ID and revoke existing sessions"
@@ -826,21 +853,74 @@ export function AdminPage() {
                               </button>
                               <button
                                 type="button"
-                                className="btn btn-secondary"
-                                disabled={isBusy || (isSelf && user.isActive)}
-                                onClick={() => void handleToggleStatus(user)}
-                                title={
-                                  isSelf && user.isActive
-                                    ? 'You cannot deactivate your own Admin account'
-                                    : user.isActive
-                                      ? 'Deactivate account and revoke sessions'
-                                      : 'Reactivate account'
+                                className="btn btn-secondary btn-sm btn-icon"
+                                disabled={isBusy}
+                                aria-label={`More actions for ${user.displayName}`}
+                                aria-expanded={openMenuUserId === user.id}
+                                onClick={() =>
+                                  setOpenMenuUserId((prev) => (prev === user.id ? null : user.id))
                                 }
                               >
-                                {user.isActive ? <UserX size={13} /> : <UserCheck size={13} />}
-                                {user.isActive ? 'Deactivate' : 'Activate'}
+                                <MoreVertical size={15} />
                               </button>
                             </div>
+                            {openMenuUserId === user.id ? (
+                              <div
+                                role="menu"
+                                style={{
+                                  position: 'absolute',
+                                  right: '0.85rem',
+                                  top: 'calc(100% - 0.25rem)',
+                                  zIndex: 30,
+                                  minWidth: 215,
+                                  background: 'var(--color-surface)',
+                                  border: '1px solid var(--color-border-strong)',
+                                  borderRadius: 'var(--radius-md)',
+                                  boxShadow: 'var(--shadow-md)',
+                                  padding: '0.35rem',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '0.15rem',
+                                  textAlign: 'left',
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ justifyContent: 'flex-start', width: '100%' }}
+                                  disabled={isBusy || (isSelf && user.isActive)}
+                                  onClick={() => void handleToggleStatus(user)}
+                                >
+                                  {user.isActive ? <UserX size={14} /> : <UserCheck size={14} />}
+                                  {user.isActive ? 'Deactivate Account' : 'Reactivate Account'}
+                                </button>
+                                <div style={{ height: 1, background: 'var(--color-divider)', margin: '0.2rem 0.4rem' }} />
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ justifyContent: 'flex-start', width: '100%', color: 'var(--color-warning)' }}
+                                  disabled={isBusy}
+                                  onClick={() => openUserDataModal(user, 'reset')}
+                                >
+                                  <RotateCcw size={14} />
+                                  Reset Learning Data
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ justifyContent: 'flex-start', width: '100%', color: 'var(--color-danger)' }}
+                                  disabled={isBusy || isSelf}
+                                  title={isSelf ? 'You cannot delete your own account' : undefined}
+                                  onClick={() => openUserDataModal(user, 'delete')}
+                                >
+                                  <Trash2 size={14} />
+                                  Permanently Delete User
+                                </button>
+                              </div>
+                            ) : null}
                           </td>
                         </tr>
                       );
@@ -1825,6 +1905,25 @@ export function AdminPage() {
           </div>
         </form>
       </Modal>
+
+      <UserDataActionModal
+        open={userActionTarget !== null}
+        mode={userActionMode}
+        targetUser={userActionTarget}
+        onClose={() => setUserActionTarget(null)}
+        onCompleted={(result, targetName) => {
+          if (result.operation === 'permanent_delete_user') {
+            setUsers((prev) => prev.filter((u) => u.id !== result.targetUserId));
+            setToastMsg(
+              `Permanently deleted ${targetName} (${result.deletedCounts.totalRecords} record(s) removed, ${result.revokedSessions} session(s) revoked).`,
+            );
+          } else {
+            setToastMsg(
+              `Reset learning data for ${targetName} (${result.deletedCounts.totalRecords} record(s) cleared). Account and credentials preserved.`,
+            );
+          }
+        }}
+      />
 
       {toastMsg ? (
         <Toast message={toastMsg} tone="info" onDismiss={() => setToastMsg(null)} />
