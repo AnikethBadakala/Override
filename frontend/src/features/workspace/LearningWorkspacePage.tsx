@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -58,6 +58,7 @@ import {
   getAncestorIdsForSection,
   hasHierarchy,
 } from '../../lib/lessonHierarchy';
+import { useResizableNavWidth } from '../../lib/useResizableNavWidth';
 import '../../components/workspace/workspace.css';
 
 const ASSESSMENT_STEP_ID = '__assessment__';
@@ -77,26 +78,6 @@ const LEVEL_EXPERIENCE_LABELS: Record<DifficultyLevel, string> = {
   advanced: '8+ Years of Experience',
 };
 
-function clampNavWidth(width: number): number {
-  const viewportCap =
-    typeof window !== 'undefined' ? Math.max(MIN_NAV_WIDTH, Math.floor(window.innerWidth * 0.5)) : MAX_NAV_WIDTH;
-  return Math.min(Math.min(MAX_NAV_WIDTH, viewportCap), Math.max(MIN_NAV_WIDTH, Math.round(width)));
-}
-
-function readStoredNavWidth(): number {
-  try {
-    const raw = localStorage.getItem(NAV_WIDTH_STORAGE_KEY);
-    if (!raw) return DEFAULT_NAV_WIDTH;
-    const parsed = Number(raw);
-    if (Number.isFinite(parsed) && parsed > 0) {
-      return clampNavWidth(parsed);
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return DEFAULT_NAV_WIDTH;
-}
-
 function isMobileViewport(): boolean {
   return typeof window !== 'undefined' && window.innerWidth <= 640;
 }
@@ -114,8 +95,18 @@ export function LearningWorkspacePage() {
   const [selectedLevel, setSelectedLevel] = useState<DifficultyLevel>('beginner');
   const [activeStepId, setActiveStepId] = useState<string>(ASSESSMENT_STEP_ID);
   const [navOpen, setNavOpen] = useState(() => !isMobileViewport());
-  const [navWidth, setNavWidth] = useState<number>(() => readStoredNavWidth());
-  const [isResizing, setIsResizing] = useState(false);
+  const {
+    navWidth,
+    isResizing,
+    handleResizerPointerDown,
+    handleResizerKeyDown,
+    resetWidth,
+  } = useResizableNavWidth({
+    storageKey: NAV_WIDTH_STORAGE_KEY,
+    defaultWidth: DEFAULT_NAV_WIDTH,
+    minWidth: MIN_NAV_WIDTH,
+    maxWidth: MAX_NAV_WIDTH,
+  });
   const [showNotes, setShowNotes] = useState(false);
   const [expandedNodeIds, setExpandedNodeIds] = useState<Set<string>>(new Set());
   /** Individual subsection lists inside concept nav nodes — collapsed by default. */
@@ -149,68 +140,10 @@ export function LearningWorkspacePage() {
   const [pendingScrollSectionId, setPendingScrollSectionId] = useState<string | null>(null);
   const initialHasSectionParam = Boolean(searchParams.get('section'));
 
-  // Persist resizable nav panel width
-  useEffect(() => {
-    try {
-      localStorage.setItem(NAV_WIDTH_STORAGE_KEY, String(navWidth));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [navWidth]);
-
-  // Clamp navWidth if viewport shrinks
-  useEffect(() => {
-    const handleResize = () => {
-      setNavWidth((prev) => clampNavWidth(prev));
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  const handleResizerPointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = navWidth;
-    setIsResizing(true);
-
-    const onMove = (moveEvent: PointerEvent) => {
-      const delta = moveEvent.clientX - startX;
-      setNavWidth(clampNavWidth(startWidth + delta));
-    };
-
-    const onUp = () => {
-      setIsResizing(false);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-  }, [navWidth]);
-
-  const handleResizerKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const step = e.shiftKey ? 48 : 24;
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      setNavWidth((prev) => clampNavWidth(prev + step));
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      setNavWidth((prev) => clampNavWidth(prev - step));
-    } else if (e.key === 'Home') {
-      e.preventDefault();
-      setNavWidth(MIN_NAV_WIDTH);
-    } else if (e.key === 'End') {
-      e.preventDefault();
-      setNavWidth(clampNavWidth(MAX_NAV_WIDTH));
-    }
-  }, []);
-
   const handleResetLayout = useCallback(() => {
-    setNavWidth(clampNavWidth(DEFAULT_NAV_WIDTH));
+    resetWidth();
     setToastMsg('Navigation panel width reset to default.');
-  }, []);
+  }, [resetWidth]);
 
   const loadLesson = useCallback(async (signal?: AbortSignal) => {
     if (!topicId) {

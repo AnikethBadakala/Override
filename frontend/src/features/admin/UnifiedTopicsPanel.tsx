@@ -5,7 +5,6 @@ import {
   Eye,
   History,
   RefreshCw,
-  RotateCcw,
   Send,
   Trash2,
   Upload,
@@ -20,7 +19,6 @@ import {
   fetchTopicDeleteContentImpact,
   publishAdminLesson,
   restoreAdminTopic,
-  restoreLessonRevision,
   unpublishAdminLesson,
 } from '../../lib/api';
 import type {
@@ -174,21 +172,6 @@ export function UnifiedTopicsPanel({
       if (historyTopic) await openRevisionHistory(historyTopic);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unpublish failed.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleRestoreRevision = async (rev: AdminLessonSummary) => {
-    setBusyId(rev.id);
-    try {
-      const restored = await restoreLessonRevision(rev.id, `Restored from Revision ${rev.revision}`);
-      onNotify(`Created Draft Rev ${restored.revision} from Rev ${rev.revision}.`);
-      await loadData();
-      onStatsChanged();
-      if (historyTopic) await openRevisionHistory(historyTopic);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Revision restore failed.');
     } finally {
       setBusyId(null);
     }
@@ -434,7 +417,7 @@ export function UnifiedTopicsPanel({
         </div>
       )}
 
-      {/* Revision History Modal */}
+      {/* Revision History Modal (Metadata-Only for Superseded Revisions) */}
       <Modal
         open={Boolean(historyTopic)}
         title={historyTopic ? `Revision History — ${historyTopic.title}` : 'Revision History'}
@@ -445,73 +428,85 @@ export function UnifiedTopicsPanel({
         ) : historyRevisions.length === 0 ? (
           <EmptyState title="No revisions found" description="Upload a V2.0 JSON file to create a revision." />
         ) : (
-          <div className="data-table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Revision</th>
-                  <th>Status</th>
-                  <th>Schema</th>
-                  <th>Updated</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {historyRevisions.map((rev) => (
-                  <tr key={rev.id}>
-                    <td><strong>Rev {rev.revision}</strong></td>
-                    <td>
-                      <span className={`badge ${rev.isActivePublished ? 'badge-success' : rev.status === 'Draft' ? 'badge-peach' : 'badge-neutral'}`}>
-                        {rev.isActivePublished ? 'Active Published' : rev.status}
-                      </span>
-                    </td>
-                    <td>V{rev.schemaVersion}</td>
-                    <td>{new Date(rev.updatedAtUtc).toLocaleString()}</td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-secondary"
-                          onClick={() => void openLessonPreview(rev.id, rev.title, rev.isActivePublished ? 'Active Published' : rev.status, rev.revision)}
-                        >
-                          <Eye size={13} /> Preview
-                        </button>
-                        {!rev.isActivePublished && rev.status === 'Draft' ? (
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            disabled={busyId === rev.id}
-                            onClick={() => void handlePublish(rev.id, `Rev ${rev.revision}`)}
-                          >
-                            <Send size={13} /> Publish
-                          </button>
-                        ) : null}
-                        {rev.isActivePublished ? (
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            disabled={busyId === rev.id}
-                            onClick={() => void handleUnpublish(rev.id, `Rev ${rev.revision}`)}
-                          >
-                            Unpublish
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-secondary"
-                            disabled={busyId === rev.id}
-                            onClick={() => void handleRestoreRevision(rev)}
-                            title="Create a new Draft revision cloned from this revision"
-                          >
-                            <RotateCcw size={13} /> Restore as Draft
-                          </button>
-                        )}
-                      </div>
-                    </td>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div className="stat-subtext" style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+              <span><strong>Total revisions:</strong> {historyRevisions.length}</span>
+              <span><strong>Updates:</strong> {Math.max(0, historyRevisions.length - 1)}</span>
+            </div>
+            <p className="stat-subtext" style={{ margin: 0 }}>
+              Superseded revisions retain lightweight metadata only. Full educational payloads are kept only for the active published revision and any unpublished replacement draft.
+            </p>
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Revision</th>
+                    <th>Status</th>
+                    <th>Updated</th>
+                    <th>Updated By</th>
+                    <th>Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {historyRevisions.map((rev) => {
+                    const isSuperseded = Boolean(rev.payloadPurged) || (!rev.isActivePublished && rev.status === 'Published');
+                    const statusLabel = rev.isActivePublished
+                      ? 'Active Published'
+                      : isSuperseded
+                        ? 'Superseded (Metadata Only)'
+                        : rev.status;
+                    return (
+                      <tr key={rev.id}>
+                        <td><strong>Rev {rev.revision}</strong></td>
+                        <td>
+                          <span className={`badge ${rev.isActivePublished ? 'badge-success' : rev.status === 'Draft' ? 'badge-peach' : 'badge-neutral'}`}>
+                            {statusLabel}
+                          </span>
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>{new Date(rev.updatedAtUtc).toLocaleString()}</td>
+                        <td>{rev.publishedByDisplayName ?? '—'}</td>
+                        <td>
+                          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                            {!isSuperseded ? (
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => void openLessonPreview(rev.id, rev.title, statusLabel, rev.revision)}
+                              >
+                                <Eye size={13} /> Preview
+                              </button>
+                            ) : null}
+                            {!rev.isActivePublished && rev.status === 'Draft' && !isSuperseded ? (
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                disabled={busyId === rev.id}
+                                onClick={() => void handlePublish(rev.id, `Rev ${rev.revision}`)}
+                              >
+                                <Send size={13} /> Publish
+                              </button>
+                            ) : null}
+                            {rev.isActivePublished ? (
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                disabled={busyId === rev.id}
+                                onClick={() => void handleUnpublish(rev.id, `Rev ${rev.revision}`)}
+                              >
+                                Unpublish
+                              </button>
+                            ) : null}
+                            {isSuperseded ? (
+                              <span className="stat-subtext">Metadata only</span>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </Modal>

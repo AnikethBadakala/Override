@@ -22,3 +22,7 @@ OVERRIDE provides an administrator-managed **Project Conversion Prompt Template*
 - Complete sample: `docs/project-schema-v1/sample-project.md`
 
 Learners only ever receive the active `Published` revision. OVERRIDE never calls an AI model internally.
+
+## Clean Heading Requirement
+
+The default conversion prompt instructs converters to omit redundant sequential numbering or structural labels (`1.`, `9.`, `Milestone 0 —`, `Task 1.2 —`) from milestone and task headings because OVERRIDE applies sequential numbering automatically. Meaningful technical numbers, versions, and identifiers (e.g., `.NET 8`, `Python 3.12`, `pgvector 0.7`, `OAuth 2.0`) are preserved. Updating the default prompt does **not** overwrite administrator-customized prompt revisions.

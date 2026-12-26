@@ -190,6 +190,7 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
 
             entity.Property(x => x.DocumentJson).HasColumnType("jsonb").IsRequired();
             entity.Property(x => x.Status).HasDefaultValue(LessonStatuses.Draft).IsRequired();
+            entity.Property(x => x.PayloadPurged).HasDefaultValue(false).IsRequired();
 
             entity.HasOne(x => x.Topic)
                 .WithMany(x => x.Lessons)
@@ -841,15 +842,16 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Title).IsRequired();
             entity.Property(x => x.Slug).IsRequired();
+            entity.Property(x => x.ReferenceType).HasDefaultValue(ReferenceTypes.Markdown).IsRequired();
             entity.Property(x => x.TagsJson).HasColumnType("jsonb").HasDefaultValue("[]").IsRequired();
-            entity.Property(x => x.Status).HasDefaultValue(ReferenceDocumentStatuses.Draft).IsRequired();
+            entity.Property(x => x.Status).HasDefaultValue(ReferenceDocumentStatuses.Published).IsRequired();
             entity.Property(x => x.MarkdownContent).IsRequired();
             entity.Property(x => x.ContentHash).IsRequired();
 
             entity.HasOne(x => x.Category)
                 .WithMany(x => x.Documents)
                 .HasForeignKey(x => x.CategoryId)
-                .OnDelete(DeleteBehavior.Restrict);
+                .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasOne(x => x.UploadedByUser)
                 .WithMany()
@@ -867,6 +869,8 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
                 .OnDelete(DeleteBehavior.SetNull);
 
             entity.HasIndex(x => x.CategoryId);
+            entity.HasIndex(x => x.ReferenceType);
+            entity.HasIndex(x => x.UploadedByUserId);
             entity.HasIndex(x => x.Status);
             entity.HasIndex(x => x.Title);
             entity.HasIndex(x => new { x.Status, x.UpdatedAtUtc });

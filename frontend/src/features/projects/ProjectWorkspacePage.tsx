@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -15,6 +15,7 @@ import {
   FolderGit2,
   Info,
   Lightbulb,
+  RotateCcw,
 } from 'lucide-react';
 import {
   addProjectBookmark,
@@ -33,6 +34,29 @@ import type {
 import { ProgressBar } from '../../components/DashboardWidgets';
 import { EmptyState, ErrorState, LoadingState, Modal, Toast } from '../../components/SharedUI';
 import { MermaidDiagram } from '../../components/workspace/MermaidDiagram';
+import { useResizableNavWidth } from '../../lib/useResizableNavWidth';
+
+const PROJECT_NAV_STORAGE_KEY = 'override:project-workspace:nav-width';
+const PROJECT_DEFAULT_NAV_WIDTH = 320;
+const PROJECT_MIN_NAV_WIDTH = 260;
+const PROJECT_MAX_NAV_WIDTH = 560;
+
+/** Mirrors backend ProjectHeadingNormalizer for defense in depth on display. */
+function normalizeProjectHeading(rawTitle: string): string {
+  const original = rawTitle.trim();
+  if (!original) return '';
+  let current = original;
+  for (let i = 0; i < 5; i += 1) {
+    const next = current
+      .replace(/^\s*\d+(?:\.\d+)*[.)]\s+/, '')
+      .replace(/^\s*(?:milestone|task|step)\s+\d+(?:\.\d+)*\s*(?:[—–:-]\s*|\s+)/i, '')
+      .trimStart();
+    if (next === current) break;
+    if (!next) return original;
+    current = next;
+  }
+  return current || original;
+}
 
 const LANG_LABELS: Record<ProjectLanguage, string> = {
   dotnet: 'C# / .NET',
@@ -226,6 +250,26 @@ export function ProjectWorkspacePage() {
   const [completedTaskIds, setCompletedTaskIds] = useState<Set<string>>(new Set());
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [bookmarkBusy, setBookmarkBusy] = useState(false);
+
+  const {
+    navWidth,
+    minWidth,
+    maxWidth,
+    isResizing,
+    handleResizerPointerDown,
+    handleResizerKeyDown,
+    resetWidth,
+  } = useResizableNavWidth({
+    storageKey: PROJECT_NAV_STORAGE_KEY,
+    defaultWidth: PROJECT_DEFAULT_NAV_WIDTH,
+    minWidth: PROJECT_MIN_NAV_WIDTH,
+    maxWidth: PROJECT_MAX_NAV_WIDTH,
+  });
+
+  const handleResetLayout = useCallback(() => {
+    resetWidth();
+    setToastMsg('Navigation panel width reset to default.');
+  }, [resetWidth]);
 
   const loadProject = useCallback(async (signal?: AbortSignal) => {
     if (!projectId) return;
@@ -509,13 +553,26 @@ export function ProjectWorkspacePage() {
         </section>
       ) : null}
 
-      {/* Main Milestone Workspace — Dynamic Phases & Independent Scrolling */}
-      <div className="project-workspace-grid">
+      {/* Main Milestone Workspace — Resizable Navigation & Independent Scrolling */}
+      <div
+        className={`project-workspace-grid${isResizing ? ' is-resizing' : ''}`}
+        style={{ '--project-nav-width': `${navWidth}px` } as CSSProperties}
+      >
         <aside className="card-surface project-nav-panel" aria-label="Project navigation">
           <div className="project-nav-header">
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '0.3rem' }}>
+            <div className="section-nav-top" style={{ marginBottom: '0.4rem' }}>
               <strong>Progress ({LANG_LABELS[selectedLang]})</strong>
-              <span>{progressStats.pct}%</span>
+              <div className="section-nav-top-actions">
+                <span className="project-nav-pct">{progressStats.pct}%</span>
+                <button
+                  type="button"
+                  className="nav-reset-btn"
+                  onClick={handleResetLayout}
+                  title="Reset navigation panel width to default"
+                >
+                  <RotateCcw size={11} /> Reset Layout
+                </button>
+              </div>
             </div>
             <ProgressBar value={progressStats.pct} />
           </div>
@@ -528,18 +585,19 @@ export function ProjectWorkspacePage() {
                   const req = visibleTasks.filter((t) => !t.optional);
                   const done = req.filter((t) => completedTaskIds.has(t.id)).length;
                   const isActive = idx === activeMilestoneIdx;
+                  const displayMilestoneTitle = normalizeProjectHeading(m.title);
                   return (
-                    <div key={m.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.18rem', minWidth: 0 }}>
+                    <div key={m.id} className="project-nav-milestone-group">
                       <button
                         type="button"
                         onClick={() => setActiveMilestoneIdx(idx)}
                         className={`btn project-nav-milestone-btn ${isActive ? 'btn-primary' : 'btn-ghost'}`}
                         aria-current={isActive ? 'step' : undefined}
                       >
-                        <span style={{ flex: 1, minWidth: 0 }}>
-                          {idx + 1}. {m.title}
+                        <span className="project-nav-item-text">
+                          {idx + 1}. {displayMilestoneTitle}
                         </span>
-                        <span style={{ fontSize: '0.72rem', opacity: 0.85, flexShrink: 0, marginTop: '0.08rem' }}>
+                        <span className="project-nav-counter">
                           {done}/{req.length}
                         </span>
                       </button>
@@ -557,11 +615,11 @@ export function ProjectWorkspacePage() {
                                   el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                                 }}
                               >
-                                <span style={{ flexShrink: 0, marginTop: '0.1rem' }}>
+                                <span className="project-nav-task-bullet">
                                   {tDone ? <CheckCircle2 size={12} /> : '•'}
                                 </span>
-                                <span style={{ flex: 1, minWidth: 0 }}>
-                                  {task.title}
+                                <span className="project-nav-item-text">
+                                  {normalizeProjectHeading(task.title)}
                                   {task.optional ? ' (Optional)' : ''}
                                 </span>
                               </button>
@@ -577,6 +635,23 @@ export function ProjectWorkspacePage() {
           </nav>
         </aside>
 
+        <div
+          className="workspace-resizer project-workspace-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize project navigation panel"
+          aria-valuemin={minWidth}
+          aria-valuemax={maxWidth}
+          aria-valuenow={navWidth}
+          tabIndex={0}
+          onPointerDown={handleResizerPointerDown}
+          onKeyDown={handleResizerKeyDown}
+          onDoubleClick={handleResetLayout}
+          title="Drag to resize navigation panel (double-click to reset)"
+        >
+          <span className="workspace-resizer-bar" aria-hidden="true" />
+        </div>
+
         <article className="card-surface project-content-panel">
           {activeMilestone ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -590,7 +665,7 @@ export function ProjectWorkspacePage() {
                     <span className="stat-subtext">~{activeMilestone.estimatedMinutes} min</span>
                   ) : null}
                 </div>
-                <h2 style={{ margin: 0 }}>{activeMilestone.title}</h2>
+                <h2 style={{ margin: 0 }}>{activeMilestoneIdx + 1}. {normalizeProjectHeading(activeMilestone.title)}</h2>
                 {activeMilestone.summary ? (
                   <p className="page-subtitle" style={{ marginTop: '0.25rem' }}>{activeMilestone.summary}</p>
                 ) : null}
@@ -631,7 +706,7 @@ export function ProjectWorkspacePage() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', flexWrap: 'wrap' }}>
                         <div>
                           <h3 style={{ margin: 0, fontSize: '1.02rem' }}>
-                            {task.title}{' '}
+                            {normalizeProjectHeading(task.title)}{' '}
                             {task.optional ? <span className="badge badge-neutral" style={{ fontSize: '0.72rem' }}>Optional</span> : null}
                           </h3>
                           {task.summary ? <p className="stat-subtext" style={{ marginTop: '0.2rem' }}>{task.summary}</p> : null}

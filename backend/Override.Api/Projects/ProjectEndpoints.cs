@@ -411,7 +411,7 @@ public static class ProjectEndpoints
             var historicalDotnet = completedTasks.Count(t => t.Language == ProjectLanguages.DotNet && !dotnetValidKeys.Contains($"{t.MilestoneId}::{t.TaskId}"));
             var historicalPython = completedTasks.Count(t => t.Language == ProjectLanguages.Python && !pythonValidKeys.Contains($"{t.MilestoneId}::{t.TaskId}"));
 
-            using var doc = JsonDocument.Parse(revision.DocumentJson);
+            var normalizedDocument = ProjectHeadingNormalizer.NormalizeProjectDocument(revision.DocumentJson);
             return Results.Ok(new
             {
                 projectId = project.Id,
@@ -447,7 +447,7 @@ public static class ProjectEndpoints
                     python = historicalPython
                 },
                 packages,
-                document = doc.RootElement.Clone()
+                document = normalizedDocument
             });
         }).RequireAuthorization(AuthPolicies.AuthenticatedUser)
           .WithName("GetPublishedProjectDetail");

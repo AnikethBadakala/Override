@@ -74,6 +74,47 @@ public sealed class ProjectMarkdownAndPromptTests
     """;
 
     [Fact]
+    public void HeadingNormalizer_RemovesDuplicateStructuralNumbering_AndPreservesTechnicalNumbers()
+    {
+        Assert.Equal("Establish the baseline", ProjectHeadingNormalizer.NormalizeHeading("9. Milestone 0 — Establish the baseline"));
+        Assert.Equal("Collect and organize appliance manuals", ProjectHeadingNormalizer.NormalizeHeading("12. Milestone 3 — Collect and organize appliance manuals"));
+        Assert.Equal("Establish the baseline", ProjectHeadingNormalizer.NormalizeHeading("1. 9. Milestone 0 — Establish the baseline"));
+        Assert.Equal("Configure Docker Compose", ProjectHeadingNormalizer.NormalizeHeading("Task 1.2 — Configure Docker Compose"));
+        Assert.Equal("Verify retrieval latency", ProjectHeadingNormalizer.NormalizeHeading("3. Step 2: Verify retrieval latency"));
+
+        // Meaningful technical numbers, versions, and identifiers MUST be preserved
+        Assert.Equal(".NET 8 Setup", ProjectHeadingNormalizer.NormalizeHeading(".NET 8 Setup"));
+        Assert.Equal("Configure pgvector 0.7", ProjectHeadingNormalizer.NormalizeHeading("Configure pgvector 0.7"));
+        Assert.Equal("Python 3.12 Virtual Environment", ProjectHeadingNormalizer.NormalizeHeading("Python 3.12 Virtual Environment"));
+        Assert.Equal("OAuth 2.0 PKCE Flow", ProjectHeadingNormalizer.NormalizeHeading("OAuth 2.0 PKCE Flow"));
+        Assert.Equal("HTTP/2 Streaming", ProjectHeadingNormalizer.NormalizeHeading("HTTP/2 Streaming"));
+        Assert.Equal("3-Tier Architecture Overview", ProjectHeadingNormalizer.NormalizeHeading("3-Tier Architecture Overview"));
+
+        // Existing imported project JSON is normalized without changing IDs or content
+        const string legacyJson = """
+        {
+          "schemaVersion": "1.0",
+          "title": "HomePilot RAG",
+          "milestones": [
+            {
+              "id": "ms-0",
+              "title": "9. Milestone 0 — Establish the baseline",
+              "tasks": [
+                { "id": "t-1", "title": "1. Task 0.1 — Install .NET 8 and Python 3.12", "blocks": [] }
+              ]
+            }
+          ]
+        }
+        """;
+        var normalized = ProjectHeadingNormalizer.NormalizeProjectDocument(legacyJson);
+        var ms = normalized.GetProperty("milestones")[0];
+        Assert.Equal("ms-0", ms.GetProperty("id").GetString());
+        Assert.Equal("Establish the baseline", ms.GetProperty("title").GetString());
+        Assert.Equal("t-1", ms.GetProperty("tasks")[0].GetProperty("id").GetString());
+        Assert.Equal("Install .NET 8 and Python 3.12", ms.GetProperty("tasks")[0].GetProperty("title").GetString());
+    }
+
+    [Fact]
     public async Task SampleProjectMarkdownFixture_ParsesAndPassesCanonicalJsonValidation()
     {
         var path = FindRepoFile("docs", "project-schema-v1", "sample-project.md");

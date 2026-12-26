@@ -2,6 +2,18 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Override.Api.Data;
 
+public static class ReferenceTypes
+{
+    public const string Markdown = "markdown";
+    public const string Website = "website";
+
+    public static readonly HashSet<string> Allowed = new(StringComparer.OrdinalIgnoreCase)
+    {
+        Markdown,
+        Website
+    };
+}
+
 public static class ReferenceDocumentStatuses
 {
     public const string Draft = "Draft";
@@ -17,8 +29,8 @@ public static class ReferenceDocumentStatuses
 }
 
 /// <summary>
-/// Category for organizing uploaded Reference Library Markdown documents.
-/// Completely independent of Knowledge Library and AI Project Lab categories.
+/// Legacy category entity retained solely for non-destructive backward compatibility
+/// with existing database rows. No longer required by Reference Library.
 /// </summary>
 public sealed class ReferenceCategory : IHasTimestamps
 {
@@ -42,9 +54,10 @@ public sealed class ReferenceCategory : IHasTimestamps
 }
 
 /// <summary>
-/// Read-only shared Markdown reference document uploaded by an administrator.
-/// Preserves the original uploaded Markdown verbatim without AI rewriting or restructuring.
-/// Ownership user foreign keys use SetNull so deleting an admin never deletes shared references.
+/// Shared reference item supporting two types:
+/// 1) Markdown document (stored verbatim and sanitized at render time)
+/// 2) External website link (HTTP/HTTPS URL only; never fetched or scraped)
+/// Ownership user foreign keys use SetNull so deleting an account never deletes shared references.
 /// </summary>
 public sealed class ReferenceDocument : IHasTimestamps
 {
@@ -59,17 +72,26 @@ public sealed class ReferenceDocument : IHasTimestamps
     [MaxLength(1000)]
     public string? Description { get; set; }
 
-    public Guid CategoryId { get; set; }
-    public ReferenceCategory Category { get; set; } = null!;
+    /// <summary>Reference type: "markdown" or "website".</summary>
+    [MaxLength(32)]
+    public string ReferenceType { get; set; } = ReferenceTypes.Markdown;
+
+    /// <summary>Validated HTTP/HTTPS URL for website references. Null for Markdown references.</summary>
+    [MaxLength(2048)]
+    public string? ExternalUrl { get; set; }
+
+    /// <summary>Legacy nullable category association retained without deleting existing documents.</summary>
+    public Guid? CategoryId { get; set; }
+    public ReferenceCategory? Category { get; set; }
 
     /// <summary>JSON array of tag strings stored as jsonb.</summary>
     public string TagsJson { get; set; } = "[]";
 
-    /// <summary>Draft, Published, or Unpublished.</summary>
+    /// <summary>New references are immediately Published.</summary>
     [MaxLength(32)]
-    public string Status { get; set; } = ReferenceDocumentStatuses.Draft;
+    public string Status { get; set; } = ReferenceDocumentStatuses.Published;
 
-    /// <summary>Original uploaded Markdown content preserved verbatim.</summary>
+    /// <summary>Original uploaded Markdown content preserved verbatim (empty for website links).</summary>
     public string MarkdownContent { get; set; } = string.Empty;
 
     public int ContentLengthBytes { get; set; }

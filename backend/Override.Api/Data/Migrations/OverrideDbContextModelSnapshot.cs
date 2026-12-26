@@ -941,6 +941,14 @@ namespace Override.Api.Data.Migrations
                     b.Property<bool>("IsActivePublished")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("PayloadPurged")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTimeOffset?>("PayloadPurgedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset?>("PublishedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -1535,7 +1543,7 @@ namespace Override.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("CategoryId")
+                    b.Property<Guid?>("CategoryId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("ContentHash")
@@ -1553,6 +1561,10 @@ namespace Override.Api.Data.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<string>("ExternalUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
                     b.Property<string>("MarkdownContent")
                         .IsRequired()
                         .HasColumnType("text");
@@ -1562,6 +1574,13 @@ namespace Override.Api.Data.Migrations
 
                     b.Property<Guid?>("PublishedByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("ReferenceType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("markdown");
 
                     b.Property<string>("Slug")
                         .IsRequired()
@@ -1577,7 +1596,7 @@ namespace Override.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
-                        .HasDefaultValue("Draft");
+                        .HasDefaultValue("Published");
 
                     b.Property<string>("TagsJson")
                         .IsRequired()
@@ -1604,6 +1623,8 @@ namespace Override.Api.Data.Migrations
                     b.HasIndex("CategoryId");
 
                     b.HasIndex("PublishedByUserId");
+
+                    b.HasIndex("ReferenceType");
 
                     b.HasIndex("Status");
 
@@ -2574,8 +2595,7 @@ namespace Override.Api.Data.Migrations
                     b.HasOne("Override.Api.Data.ReferenceCategory", "Category")
                         .WithMany("Documents")
                         .HasForeignKey("CategoryId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Override.Api.Data.UserProfile", "PublishedByUser")
                         .WithMany()

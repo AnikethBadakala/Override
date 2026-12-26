@@ -1620,6 +1620,9 @@ app.MapGet("/api/admin/lessons", async (
             l.SchemaVersion,
             l.Status,
             l.IsActivePublished,
+            l.PayloadPurged,
+            l.PayloadPurgedAtUtc,
+            PublishedByDisplayName = l.PublishedByUser != null ? l.PublishedByUser.DisplayName : null,
             l.ContentHash,
             l.DocumentJson,
             l.PublishedAtUtc,
@@ -1636,11 +1639,14 @@ app.MapGet("/api/admin/lessons", async (
         SchemaVersion: l.SchemaVersion,
         Status: l.Status,
         IsActivePublished: l.IsActivePublished,
-        Levels: LessonService.ExtractLevels(l.DocumentJson),
+        Levels: l.PayloadPurged ? [] : LessonService.ExtractLevels(l.DocumentJson),
         ContentHash: l.ContentHash,
         PublishedAtUtc: l.PublishedAtUtc,
         CreatedAtUtc: l.CreatedAtUtc,
-        UpdatedAtUtc: l.UpdatedAtUtc)).ToList();
+        UpdatedAtUtc: l.UpdatedAtUtc,
+        PayloadPurged: l.PayloadPurged,
+        PayloadPurgedAtUtc: l.PayloadPurgedAtUtc,
+        PublishedByDisplayName: l.PublishedByDisplayName)).ToList();
 
     return Results.Ok(new PagedResponse<AdminLessonSummary>(items, totalCount, safePage, safePageSize));
 }).RequireAuthorization(AuthPolicies.AdminOnly)
@@ -1658,6 +1664,13 @@ app.MapGet("/api/admin/lessons/{id:guid}", async (
     if (lesson is null)
     {
         return Results.NotFound();
+    }
+
+    if (lesson.PayloadPurged)
+    {
+        return Results.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "Educational content payload for this superseded revision has been removed; only metadata is retained.");
     }
 
     using var parsed = JsonDocument.Parse(lesson.DocumentJson);
@@ -2270,7 +2283,10 @@ public sealed record AdminLessonSummary(
     string ContentHash,
     DateTimeOffset? PublishedAtUtc,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    bool PayloadPurged = false,
+    DateTimeOffset? PayloadPurgedAtUtc = null,
+    string? PublishedByDisplayName = null);
 
 public sealed record AdminLessonDetailResponse(
     Guid Id,

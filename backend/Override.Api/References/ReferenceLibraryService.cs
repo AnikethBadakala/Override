@@ -20,12 +20,19 @@ public sealed record ReferenceDocumentSummaryDto(
     string Title,
     string Slug,
     string? Description,
-    Guid CategoryId,
-    string CategoryName,
+    string ReferenceType,
+    string? ExternalUrl,
+    Guid? CategoryId,
+    string? CategoryName,
     string[] Tags,
     string Status,
     int ContentLengthBytes,
     string? SourceFileName,
+    Guid? UploadedByUserId,
+    string? UploadedByDisplayName,
+    string? UpdatedByDisplayName,
+    bool CanEdit,
+    bool CanDelete,
     DateTimeOffset? PublishedAtUtc,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc);
@@ -35,14 +42,21 @@ public sealed record ReferenceDocumentDetailDto(
     string Title,
     string Slug,
     string? Description,
-    Guid CategoryId,
-    string CategoryName,
+    string ReferenceType,
+    string? ExternalUrl,
+    Guid? CategoryId,
+    string? CategoryName,
     string[] Tags,
     string Status,
     string MarkdownContent,
     int ContentLengthBytes,
     string ContentHash,
     string? SourceFileName,
+    Guid? UploadedByUserId,
+    string? UploadedByDisplayName,
+    string? UpdatedByDisplayName,
+    bool CanEdit,
+    bool CanDelete,
     DateTimeOffset? PublishedAtUtc,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc);
@@ -74,60 +88,18 @@ public static class ReferenceLibraryService
         }
     }
 
-    public static async Task<IReadOnlyList<ReferenceCategoryDto>> ListCategoriesAsync(
-        OverrideDbContext dbContext,
-        bool publishedOnly,
-        CancellationToken cancellationToken)
+    public static bool CanModify(ReferenceDocument doc, Guid? currentUserId, bool isAdmin)
     {
-        var categories = await dbContext.ReferenceCategories
-            .AsNoTracking()
-            .OrderBy(c => c.DisplayOrder)
-            .ThenBy(c => c.Name)
-            .ToListAsync(cancellationToken);
-
-        var countQuery = dbContext.ReferenceDocuments.AsNoTracking();
-        if (publishedOnly)
-        {
-            countQuery = countQuery.Where(d => d.Status == ReferenceDocumentStatuses.Published);
-        }
-
-        var counts = await countQuery
-            .GroupBy(d => d.CategoryId)
-            .Select(g => new { CategoryId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.CategoryId, x => x.Count, cancellationToken);
-
-        return categories.Select(c => new ReferenceCategoryDto(
-            c.Id, c.Name, c.Slug, c.Description, c.DisplayOrder,
-            counts.GetValueOrDefault(c.Id, 0), c.UpdatedAtUtc)).ToList();
+        if (isAdmin) return true;
+        return currentUserId.HasValue && doc.UploadedByUserId.HasValue && doc.UploadedByUserId.Value == currentUserId.Value;
     }
 
-    public static async Task<IReadOnlyList<string>> ListPublishedTagsAsync(
-        OverrideDbContext dbContext,
-        CancellationToken cancellationToken)
-    {
-        var rawTags = await dbContext.ReferenceDocuments
-            .AsNoTracking()
-            .Where(d => d.Status == ReferenceDocumentStatuses.Published)
-            .Select(d => d.TagsJson)
-            .ToListAsync(cancellationToken);
-
-        return rawTags
-            .SelectMany(ParseTags)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(t => t, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
-    /// <summary>
-    /// Lists reference document metadata WITHOUT loading MarkdownContent for performance.
-    /// </summary>
     public static async Task<ReferencePagedResponse<ReferenceDocumentSummaryDto>> ListDocumentsAsync(
         OverrideDbContext dbContext,
-        bool publishedOnly,
+        Guid? currentUserId,
+        bool isAdmin,
         string? search,
-        Guid? categoryId,
-        string? tag,
-        string? status,
+        string? referenceType,
         string? sortBy,
         int page,
         int pageSize,
@@ -138,25 +110,18 @@ public static class ReferenceLibraryService
 
         var query = dbContext.ReferenceDocuments
             .AsNoTracking()
-            .Include(d => d.Category)
-            .AsQueryable();
+            .Where(d => d.Status == ReferenceDocumentStatuses.Published);
 
-        if (publishedOnly)
+        if (!string.IsNullOrWhiteSpace(referenceType) && ReferenceTypes.Allowed.Contains(referenceType.Trim()))
         {
-            query = query.Where(d => d.Status == ReferenceDocumentStatuses.Published);
-        }
-        else if (!string.IsNullOrWhiteSpace(status) && ReferenceDocumentStatuses.Allowed.Contains(status.Trim()))
-        {
-            var normalizedStatus = status.Trim();
-            query = query.Where(d => d.Status.ToLower() == normalizedStatus.ToLower());
+            var normalizedType = referenceType.Trim().ToLowerInvariant();
+            query = query.Where(d => d.ReferenceType.ToLower() == normalizedType);
         }
 
-        if (categoryId.HasValue)
-        {
-            query = query.Where(d => d.CategoryId == categoryId.Value);
-        }
+        // Only pull MarkdownContent when searching so normal listing stays lightweight
+        var hasSearch = !string.IsNullOrWhiteSpace(search);
+        var term = hasSearch ? search!.Trim() : string.Empty;
 
-        // Project metadata only (never MarkdownContent!)
         var projected = await query
             .Select(d => new
             {
@@ -164,38 +129,59 @@ public static class ReferenceLibraryService
                 d.Title,
                 d.Slug,
                 d.Description,
+                d.ReferenceType,
+                d.ExternalUrl,
                 d.CategoryId,
-                CategoryName = d.Category.Name,
+                CategoryName = d.Category != null ? d.Category.Name : null,
                 d.TagsJson,
                 d.Status,
                 d.ContentLengthBytes,
                 d.SourceFileName,
+                d.UploadedByUserId,
+                UploadedByDisplayName = d.UploadedByUser != null ? d.UploadedByUser.DisplayName : null,
+                UpdatedByDisplayName = d.UpdatedByUser != null ? d.UpdatedByUser.DisplayName : null,
+                SearchContent = hasSearch ? d.MarkdownContent : null,
                 d.PublishedAtUtc,
                 d.CreatedAtUtc,
                 d.UpdatedAtUtc
             })
             .ToListAsync(cancellationToken);
 
-        IEnumerable<ReferenceDocumentSummaryDto> filtered = projected.Select(d => new ReferenceDocumentSummaryDto(
-            d.Id, d.Title, d.Slug, d.Description, d.CategoryId, d.CategoryName,
-            ParseTags(d.TagsJson), d.Status, d.ContentLengthBytes, d.SourceFileName,
-            d.PublishedAtUtc, d.CreatedAtUtc, d.UpdatedAtUtc));
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim();
-            filtered = filtered.Where(d =>
-                d.Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                (d.Description?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                d.CategoryName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                d.Tags.Any(t => t.Contains(term, StringComparison.OrdinalIgnoreCase)));
-        }
-
-        if (!string.IsNullOrWhiteSpace(tag))
-        {
-            var tagFilter = tag.Trim();
-            filtered = filtered.Where(d => d.Tags.Any(t => string.Equals(t, tagFilter, StringComparison.OrdinalIgnoreCase)));
-        }
+        IEnumerable<ReferenceDocumentSummaryDto> filtered = projected
+            .Where(d =>
+            {
+                if (!hasSearch) return true;
+                return d.Title.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || (d.Description?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (d.ExternalUrl?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (d.UploadedByDisplayName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (d.SearchContent?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false);
+            })
+            .Select(d =>
+            {
+                var canModify = isAdmin || (currentUserId.HasValue && d.UploadedByUserId.HasValue && d.UploadedByUserId.Value == currentUserId.Value);
+                return new ReferenceDocumentSummaryDto(
+                    d.Id,
+                    d.Title,
+                    d.Slug,
+                    d.Description,
+                    string.IsNullOrWhiteSpace(d.ReferenceType) ? ReferenceTypes.Markdown : d.ReferenceType,
+                    d.ExternalUrl,
+                    d.CategoryId,
+                    d.CategoryName,
+                    ParseTags(d.TagsJson),
+                    d.Status,
+                    d.ContentLengthBytes,
+                    d.SourceFileName,
+                    d.UploadedByUserId,
+                    d.UploadedByDisplayName,
+                    d.UpdatedByDisplayName,
+                    CanEdit: canModify,
+                    CanDelete: canModify,
+                    d.PublishedAtUtc,
+                    d.CreatedAtUtc,
+                    d.UpdatedAtUtc);
+            });
 
         filtered = (sortBy?.Trim().ToLowerInvariant()) switch
         {
@@ -213,37 +199,34 @@ public static class ReferenceLibraryService
     public static async Task<ReferenceDocumentDetailDto?> GetDocumentDetailAsync(
         OverrideDbContext dbContext,
         Guid id,
-        bool publishedOnly,
+        Guid? currentUserId,
+        bool isAdmin,
         CancellationToken cancellationToken)
     {
-        var query = dbContext.ReferenceDocuments
+        var d = await dbContext.ReferenceDocuments
             .AsNoTracking()
-            .Include(d => d.Category)
-            .Where(d => d.Id == id);
+            .Include(x => x.Category)
+            .Include(x => x.UploadedByUser)
+            .Include(x => x.UpdatedByUser)
+            .Where(x => x.Id == id && x.Status == ReferenceDocumentStatuses.Published)
+            .FirstOrDefaultAsync(cancellationToken);
 
-        if (publishedOnly)
-        {
-            query = query.Where(d => d.Status == ReferenceDocumentStatuses.Published);
-        }
-
-        var d = await query.FirstOrDefaultAsync(cancellationToken);
         if (d is null) return null;
-
-        return MapDetail(d);
+        return MapDetail(d, currentUserId, isAdmin);
     }
 
     public static async Task<(bool Ok, int StatusCode, string? Error, ReferenceValidationResult? Validation, ReferenceDocumentDetailDto? Document)>
-        CreateDocumentAsync(
+        CreateReferenceAsync(
             OverrideDbContext dbContext,
-            Guid adminUserId,
+            Guid actorUserId,
+            bool isAdmin,
             string title,
-            Guid categoryId,
+            string referenceType,
             string? description,
-            IEnumerable<string>? tags,
-            string markdownContent,
+            string? externalUrl,
+            string? markdownContent,
             string? sourceFileName,
             long? fileSizeBytes,
-            bool publishImmediately,
             CancellationToken cancellationToken)
     {
         var titleError = ReferenceLibraryValidator.ValidateTitle(title);
@@ -258,28 +241,52 @@ public static class ReferenceLibraryService
             return (false, StatusCodes.Status400BadRequest, descError, null, null);
         }
 
-        var category = await dbContext.ReferenceCategories.FirstOrDefaultAsync(c => c.Id == categoryId, cancellationToken);
-        if (category is null)
+        var normalizedType = (referenceType ?? string.Empty).Trim().ToLowerInvariant();
+        if (!ReferenceTypes.Allowed.Contains(normalizedType))
         {
-            return (false, StatusCodes.Status400BadRequest, "Selected reference category does not exist.", null, null);
+            return (false, StatusCodes.Status400BadRequest, "Reference type must be 'markdown' or 'website'.", null, null);
         }
 
-        var validation = ReferenceLibraryValidator.ValidateMarkdown(markdownContent, sourceFileName, fileSizeBytes);
-        if (!validation.IsValid)
+        ReferenceValidationResult? validation = null;
+        string storedMarkdown = string.Empty;
+        string? storedUrl = null;
+        int byteLength = 0;
+        string contentHash;
+        string? cleanFileName = null;
+
+        if (normalizedType == ReferenceTypes.Website)
         {
-            return (false, StatusCodes.Status400BadRequest, "Markdown validation failed.", validation, null);
+            var urlError = ReferenceLibraryValidator.ValidateExternalUrl(externalUrl);
+            if (urlError is not null)
+            {
+                return (false, StatusCodes.Status400BadRequest, urlError, null, null);
+            }
+            storedUrl = externalUrl!.Trim();
+            byteLength = Encoding.UTF8.GetByteCount(storedUrl);
+            contentHash = ComputeHash(storedUrl);
+        }
+        else
+        {
+            validation = ReferenceLibraryValidator.ValidateMarkdown(markdownContent, sourceFileName, fileSizeBytes);
+            if (!validation.IsValid)
+            {
+                return (false, StatusCodes.Status400BadRequest, "Markdown validation failed.", validation, null);
+            }
+            storedMarkdown = markdownContent!; // Stored verbatim; sanitized on render
+            byteLength = validation.ByteLength;
+            contentHash = ComputeHash(storedMarkdown);
+            if (!string.IsNullOrWhiteSpace(sourceFileName))
+            {
+                cleanFileName = Path.GetFileName(sourceFileName.Trim());
+                if (cleanFileName.Length > ReferenceLibraryLimits.MaxFileNameLength)
+                {
+                    cleanFileName = cleanFileName[^ReferenceLibraryLimits.MaxFileNameLength..];
+                }
+            }
         }
 
         var now = DateTimeOffset.UtcNow;
         var trimmedTitle = title.Trim();
-        var normalizedTags = ReferenceLibraryValidator.NormalizeTags(tags);
-        var cleanFileName = string.IsNullOrWhiteSpace(sourceFileName)
-            ? null
-            : Path.GetFileName(sourceFileName.Trim());
-        if (cleanFileName is not null && cleanFileName.Length > ReferenceLibraryLimits.MaxFileNameLength)
-        {
-            cleanFileName = cleanFileName[^ReferenceLibraryLimits.MaxFileNameLength..];
-        }
 
         var doc = new ReferenceDocument
         {
@@ -287,45 +294,51 @@ public static class ReferenceLibraryService
             Title = trimmedTitle,
             Slug = ReferenceLibraryValidator.Slugify(trimmedTitle),
             Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
-            CategoryId = category.Id,
-            Category = category,
-            TagsJson = JsonSerializer.Serialize(normalizedTags),
-            Status = publishImmediately ? ReferenceDocumentStatuses.Published : ReferenceDocumentStatuses.Draft,
-            MarkdownContent = markdownContent, // Stored verbatim!
-            ContentLengthBytes = validation.ByteLength,
-            ContentHash = ComputeHash(markdownContent),
+            ReferenceType = normalizedType,
+            ExternalUrl = storedUrl,
+            CategoryId = null,
+            TagsJson = "[]",
+            Status = ReferenceDocumentStatuses.Published, // Immediately available
+            MarkdownContent = storedMarkdown,
+            ContentLengthBytes = byteLength,
+            ContentHash = contentHash,
             SourceFileName = cleanFileName,
-            UploadedByUserId = adminUserId,
-            UpdatedByUserId = adminUserId,
-            PublishedByUserId = publishImmediately ? adminUserId : null,
-            PublishedAtUtc = publishImmediately ? now : null,
+            UploadedByUserId = actorUserId,
+            UpdatedByUserId = actorUserId,
+            PublishedByUserId = actorUserId,
+            PublishedAtUtc = now,
             CreatedAtUtc = now,
             UpdatedAtUtc = now
         };
 
         dbContext.ReferenceDocuments.Add(doc);
-        WriteAudit(dbContext, adminUserId, "ReferenceDocumentCreated", doc.Id.ToString(), new
+        if (isAdmin)
         {
-            title = doc.Title,
-            categoryId = doc.CategoryId,
-            status = doc.Status,
-            byteLength = doc.ContentLengthBytes,
-            sourceFileName = doc.SourceFileName
-        });
+            WriteAudit(dbContext, actorUserId, "ReferenceCreated", doc.Id.ToString(), new
+            {
+                title = doc.Title,
+                referenceType = doc.ReferenceType,
+                byteLength = doc.ContentLengthBytes
+            });
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        return (true, StatusCodes.Status201Created, null, validation, MapDetail(doc));
+
+        await dbContext.Entry(doc).Reference(x => x.UploadedByUser).LoadAsync(cancellationToken);
+        await dbContext.Entry(doc).Reference(x => x.UpdatedByUser).LoadAsync(cancellationToken);
+
+        return (true, StatusCodes.Status201Created, null, validation, MapDetail(doc, actorUserId, isAdmin));
     }
 
     public static async Task<(bool Ok, int StatusCode, string? Error, ReferenceValidationResult? Validation, ReferenceDocumentDetailDto? Document)>
-        UpdateDocumentAsync(
+        UpdateReferenceAsync(
             OverrideDbContext dbContext,
-            Guid adminUserId,
+            Guid actorUserId,
+            bool isAdmin,
             Guid documentId,
             string title,
-            Guid categoryId,
             string? description,
-            IEnumerable<string>? tags,
+            string? externalUrl,
             string? replacementMarkdownContent,
             string? replacementFileName,
             long? replacementFileSizeBytes,
@@ -333,11 +346,18 @@ public static class ReferenceLibraryService
     {
         var doc = await dbContext.ReferenceDocuments
             .Include(d => d.Category)
-            .FirstOrDefaultAsync(d => d.Id == documentId, cancellationToken);
+            .Include(d => d.UploadedByUser)
+            .Include(d => d.UpdatedByUser)
+            .FirstOrDefaultAsync(d => d.Id == documentId && d.Status == ReferenceDocumentStatuses.Published, cancellationToken);
 
         if (doc is null)
         {
-            return (false, StatusCodes.Status404NotFound, "Reference document not found.", null, null);
+            return (false, StatusCodes.Status404NotFound, "Reference not found.", null, null);
+        }
+
+        if (!CanModify(doc, actorUserId, isAdmin))
+        {
+            return (false, StatusCodes.Status403Forbidden, "You can only update your own references.", null, null);
         }
 
         var titleError = ReferenceLibraryValidator.ValidateTitle(title);
@@ -352,15 +372,24 @@ public static class ReferenceLibraryService
             return (false, StatusCodes.Status400BadRequest, descError, null, null);
         }
 
-        var category = await dbContext.ReferenceCategories.FirstOrDefaultAsync(c => c.Id == categoryId, cancellationToken);
-        if (category is null)
-        {
-            return (false, StatusCodes.Status400BadRequest, "Selected reference category does not exist.", null, null);
-        }
-
         ReferenceValidationResult? validation = null;
-        var contentReplaced = false;
-        if (replacementMarkdownContent is not null)
+        var docType = string.IsNullOrWhiteSpace(doc.ReferenceType) ? ReferenceTypes.Markdown : doc.ReferenceType;
+
+        if (string.Equals(docType, ReferenceTypes.Website, StringComparison.OrdinalIgnoreCase))
+        {
+            if (externalUrl is not null)
+            {
+                var urlError = ReferenceLibraryValidator.ValidateExternalUrl(externalUrl);
+                if (urlError is not null)
+                {
+                    return (false, StatusCodes.Status400BadRequest, urlError, null, null);
+                }
+                doc.ExternalUrl = externalUrl.Trim();
+                doc.ContentLengthBytes = Encoding.UTF8.GetByteCount(doc.ExternalUrl);
+                doc.ContentHash = ComputeHash(doc.ExternalUrl);
+            }
+        }
+        else if (replacementMarkdownContent is not null)
         {
             validation = ReferenceLibraryValidator.ValidateMarkdown(
                 replacementMarkdownContent, replacementFileName, replacementFileSizeBytes);
@@ -369,7 +398,7 @@ public static class ReferenceLibraryService
                 return (false, StatusCodes.Status400BadRequest, "Replacement Markdown validation failed.", validation, null);
             }
 
-            doc.MarkdownContent = replacementMarkdownContent; // Verbatim replacement
+            doc.MarkdownContent = replacementMarkdownContent;
             doc.ContentLengthBytes = validation.ByteLength;
             doc.ContentHash = ComputeHash(replacementMarkdownContent);
             if (!string.IsNullOrWhiteSpace(replacementFileName))
@@ -379,233 +408,91 @@ public static class ReferenceLibraryService
                     ? cleanFile[^ReferenceLibraryLimits.MaxFileNameLength..]
                     : cleanFile;
             }
-            contentReplaced = true;
         }
 
         doc.Title = title.Trim();
         doc.Slug = ReferenceLibraryValidator.Slugify(doc.Title);
         doc.Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
-        doc.CategoryId = category.Id;
-        doc.Category = category;
-        doc.TagsJson = JsonSerializer.Serialize(ReferenceLibraryValidator.NormalizeTags(tags));
-        doc.UpdatedByUserId = adminUserId;
+        doc.UpdatedByUserId = actorUserId;
         doc.UpdatedAtUtc = DateTimeOffset.UtcNow;
 
-        WriteAudit(dbContext, adminUserId, "ReferenceDocumentUpdated", doc.Id.ToString(), new
+        if (isAdmin)
         {
-            title = doc.Title,
-            categoryId = doc.CategoryId,
-            contentReplaced,
-            byteLength = doc.ContentLengthBytes
-        });
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return (true, StatusCodes.Status200OK, null, validation, MapDetail(doc));
-    }
-
-    public static async Task<(bool Ok, int StatusCode, string? Error)> SetDocumentStatusAsync(
-        OverrideDbContext dbContext,
-        Guid adminUserId,
-        Guid documentId,
-        string targetStatus,
-        CancellationToken cancellationToken)
-    {
-        var normalized = targetStatus?.Trim() ?? string.Empty;
-        if (normalized is not (ReferenceDocumentStatuses.Published or ReferenceDocumentStatuses.Unpublished or ReferenceDocumentStatuses.Draft))
-        {
-            return (false, StatusCodes.Status400BadRequest, "Status must be Draft, Published, or Unpublished.");
+            WriteAudit(dbContext, actorUserId, "ReferenceUpdated", doc.Id.ToString(), new
+            {
+                title = doc.Title,
+                referenceType = docType,
+                byteLength = doc.ContentLengthBytes
+            });
         }
 
-        var doc = await dbContext.ReferenceDocuments.FirstOrDefaultAsync(d => d.Id == documentId, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await dbContext.Entry(doc).Reference(x => x.UpdatedByUser).LoadAsync(cancellationToken);
+
+        return (true, StatusCodes.Status200OK, null, validation, MapDetail(doc, actorUserId, isAdmin));
+    }
+
+    public static async Task<(bool Ok, int StatusCode, string? Error)> DeleteReferenceAsync(
+        OverrideDbContext dbContext,
+        Guid actorUserId,
+        bool isAdmin,
+        Guid documentId,
+        CancellationToken cancellationToken)
+    {
+        var doc = await dbContext.ReferenceDocuments
+            .FirstOrDefaultAsync(d => d.Id == documentId, cancellationToken);
         if (doc is null)
         {
-            return (false, StatusCodes.Status404NotFound, "Reference document not found.");
+            return (false, StatusCodes.Status404NotFound, "Reference not found.");
         }
 
-        var now = DateTimeOffset.UtcNow;
-        doc.Status = normalized;
-        doc.UpdatedByUserId = adminUserId;
-        doc.UpdatedAtUtc = now;
-
-        if (normalized == ReferenceDocumentStatuses.Published)
+        if (!CanModify(doc, actorUserId, isAdmin))
         {
-            doc.PublishedAtUtc = now;
-            doc.PublishedByUserId = adminUserId;
+            return (false, StatusCodes.Status403Forbidden, "You can only delete your own references.");
         }
 
-        WriteAudit(dbContext, adminUserId, $"ReferenceDocument{normalized}", doc.Id.ToString(), new
+        if (isAdmin)
         {
-            title = doc.Title,
-            status = normalized
-        });
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return (true, StatusCodes.Status200OK, null);
-    }
-
-    public static async Task<bool> DeleteDocumentAsync(
-        OverrideDbContext dbContext,
-        Guid adminUserId,
-        Guid documentId,
-        CancellationToken cancellationToken)
-    {
-        var doc = await dbContext.ReferenceDocuments.FirstOrDefaultAsync(d => d.Id == documentId, cancellationToken);
-        if (doc is null) return false;
-
-        WriteAudit(dbContext, adminUserId, "ReferenceDocumentDeleted", doc.Id.ToString(), new
-        {
-            title = doc.Title,
-            categoryId = doc.CategoryId,
-            sourceFileName = doc.SourceFileName
-        });
+            WriteAudit(dbContext, actorUserId, "ReferenceDeleted", doc.Id.ToString(), new
+            {
+                title = doc.Title,
+                referenceType = doc.ReferenceType,
+                sourceFileName = doc.SourceFileName
+            });
+        }
 
         dbContext.ReferenceDocuments.Remove(doc);
         await dbContext.SaveChangesAsync(cancellationToken);
-        return true;
-    }
-
-    public static async Task<(bool Ok, int StatusCode, string? Error, ReferenceCategoryDto? Category)>
-        CreateCategoryAsync(
-            OverrideDbContext dbContext,
-            Guid adminUserId,
-            string name,
-            string? description,
-            int displayOrder,
-            CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return (false, StatusCodes.Status400BadRequest, "Category name is required.", null);
-        }
-
-        var trimmed = name.Trim();
-        if (trimmed.Length > ReferenceLibraryLimits.MaxCategoryNameLength)
-        {
-            return (false, StatusCodes.Status400BadRequest,
-                $"Category name must be {ReferenceLibraryLimits.MaxCategoryNameLength} characters or fewer.", null);
-        }
-
-        var slug = ReferenceLibraryValidator.Slugify(trimmed);
-        var exists = await dbContext.ReferenceCategories.AnyAsync(c => c.Slug == slug, cancellationToken);
-        if (exists)
-        {
-            return (false, StatusCodes.Status409Conflict, "A reference category with that name already exists.", null);
-        }
-
-        var now = DateTimeOffset.UtcNow;
-        var cat = new ReferenceCategory
-        {
-            Id = Guid.NewGuid(),
-            Name = trimmed,
-            Slug = slug,
-            Description = string.IsNullOrWhiteSpace(description)
-                ? null
-                : description.Trim().Length > ReferenceLibraryLimits.MaxCategoryDescriptionLength
-                    ? description.Trim()[..ReferenceLibraryLimits.MaxCategoryDescriptionLength]
-                    : description.Trim(),
-            DisplayOrder = displayOrder,
-            CreatedAtUtc = now,
-            UpdatedAtUtc = now
-        };
-
-        dbContext.ReferenceCategories.Add(cat);
-        WriteAudit(dbContext, adminUserId, "ReferenceCategoryCreated", cat.Id.ToString(), new { name = cat.Name, slug = cat.Slug });
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        return (true, StatusCodes.Status201Created, null,
-            new ReferenceCategoryDto(cat.Id, cat.Name, cat.Slug, cat.Description, cat.DisplayOrder, 0, cat.UpdatedAtUtc));
-    }
-
-    public static async Task<(bool Ok, int StatusCode, string? Error, ReferenceCategoryDto? Category)>
-        UpdateCategoryAsync(
-            OverrideDbContext dbContext,
-            Guid adminUserId,
-            Guid id,
-            string name,
-            string? description,
-            int displayOrder,
-            CancellationToken cancellationToken)
-    {
-        var cat = await dbContext.ReferenceCategories.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
-        if (cat is null)
-        {
-            return (false, StatusCodes.Status404NotFound, "Reference category not found.", null);
-        }
-
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return (false, StatusCodes.Status400BadRequest, "Category name is required.", null);
-        }
-
-        var trimmed = name.Trim();
-        var slug = ReferenceLibraryValidator.Slugify(trimmed);
-        var conflict = await dbContext.ReferenceCategories.AnyAsync(c => c.Id != id && c.Slug == slug, cancellationToken);
-        if (conflict)
-        {
-            return (false, StatusCodes.Status409Conflict, "Another reference category already uses that name.", null);
-        }
-
-        cat.Name = trimmed.Length > ReferenceLibraryLimits.MaxCategoryNameLength
-            ? trimmed[..ReferenceLibraryLimits.MaxCategoryNameLength]
-            : trimmed;
-        cat.Slug = slug;
-        cat.Description = string.IsNullOrWhiteSpace(description)
-            ? null
-            : description.Trim().Length > ReferenceLibraryLimits.MaxCategoryDescriptionLength
-                ? description.Trim()[..ReferenceLibraryLimits.MaxCategoryDescriptionLength]
-                : description.Trim();
-        cat.DisplayOrder = displayOrder;
-        cat.UpdatedAtUtc = DateTimeOffset.UtcNow;
-
-        var docCount = await dbContext.ReferenceDocuments.CountAsync(d => d.CategoryId == id, cancellationToken);
-        WriteAudit(dbContext, adminUserId, "ReferenceCategoryUpdated", cat.Id.ToString(), new { name = cat.Name });
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        return (true, StatusCodes.Status200OK, null,
-            new ReferenceCategoryDto(cat.Id, cat.Name, cat.Slug, cat.Description, cat.DisplayOrder, docCount, cat.UpdatedAtUtc));
-    }
-
-    public static async Task<(bool Ok, int StatusCode, string? Error)> DeleteCategoryAsync(
-        OverrideDbContext dbContext,
-        Guid adminUserId,
-        Guid id,
-        CancellationToken cancellationToken)
-    {
-        var cat = await dbContext.ReferenceCategories.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
-        if (cat is null)
-        {
-            return (false, StatusCodes.Status404NotFound, "Reference category not found.");
-        }
-
-        var inUse = await dbContext.ReferenceDocuments.AnyAsync(d => d.CategoryId == id, cancellationToken);
-        if (inUse)
-        {
-            return (false, StatusCodes.Status409Conflict,
-                "Cannot delete a category that still contains reference documents. Reassign or delete its documents first.");
-        }
-
-        WriteAudit(dbContext, adminUserId, "ReferenceCategoryDeleted", cat.Id.ToString(), new { name = cat.Name });
-        dbContext.ReferenceCategories.Remove(cat);
-        await dbContext.SaveChangesAsync(cancellationToken);
         return (true, StatusCodes.Status200OK, null);
     }
 
-    private static ReferenceDocumentDetailDto MapDetail(ReferenceDocument d) => new(
-        Id: d.Id,
-        Title: d.Title,
-        Slug: d.Slug,
-        Description: d.Description,
-        CategoryId: d.CategoryId,
-        CategoryName: d.Category.Name,
-        Tags: ParseTags(d.TagsJson),
-        Status: d.Status,
-        MarkdownContent: d.MarkdownContent,
-        ContentLengthBytes: d.ContentLengthBytes,
-        ContentHash: d.ContentHash,
-        SourceFileName: d.SourceFileName,
-        PublishedAtUtc: d.PublishedAtUtc,
-        CreatedAtUtc: d.CreatedAtUtc,
-        UpdatedAtUtc: d.UpdatedAtUtc);
+    private static ReferenceDocumentDetailDto MapDetail(ReferenceDocument d, Guid? currentUserId, bool isAdmin)
+    {
+        var canModify = CanModify(d, currentUserId, isAdmin);
+        return new ReferenceDocumentDetailDto(
+            Id: d.Id,
+            Title: d.Title,
+            Slug: d.Slug,
+            Description: d.Description,
+            ReferenceType: string.IsNullOrWhiteSpace(d.ReferenceType) ? ReferenceTypes.Markdown : d.ReferenceType,
+            ExternalUrl: d.ExternalUrl,
+            CategoryId: d.CategoryId,
+            CategoryName: d.Category?.Name,
+            Tags: ParseTags(d.TagsJson),
+            Status: d.Status,
+            MarkdownContent: d.MarkdownContent,
+            ContentLengthBytes: d.ContentLengthBytes,
+            ContentHash: d.ContentHash,
+            SourceFileName: d.SourceFileName,
+            UploadedByUserId: d.UploadedByUserId,
+            UploadedByDisplayName: d.UploadedByUser?.DisplayName,
+            UpdatedByDisplayName: d.UpdatedByUser?.DisplayName,
+            CanEdit: canModify,
+            CanDelete: canModify,
+            PublishedAtUtc: d.PublishedAtUtc,
+            CreatedAtUtc: d.CreatedAtUtc,
+            UpdatedAtUtc: d.UpdatedAtUtc);
+    }
 
     private static void WriteAudit(
         OverrideDbContext dbContext,

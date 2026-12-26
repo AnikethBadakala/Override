@@ -256,6 +256,11 @@ public sealed class Lesson : IHasTimestamps
     /// <summary>True only for the single active published revision of a topic.</summary>
     public bool IsActivePublished { get; set; }
 
+    /// <summary>True when superseded educational content payload has been purged, retaining metadata only.</summary>
+    public bool PayloadPurged { get; set; }
+
+    public DateTimeOffset? PayloadPurgedAtUtc { get; set; }
+
     /// <summary>Standardized Content Schema V1.0 JSON document stored as PostgreSQL jsonb.</summary>
     public string DocumentJson { get; set; } = "{}";
 

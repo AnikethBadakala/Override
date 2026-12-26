@@ -66,7 +66,7 @@ Analyze the **entire supplied project document** carefully and convert it into *
    - Architecture overview and Mermaid diagram(s).
    - Step-by-step development milestones and tasks covering the full SDLC (design, development, testing/AI evaluation, security, performance, troubleshooting, maintenance).
    - At least one independent challenge using `<!-- @challenge: Title -->`.
-6. **Stable identifiers:** Use concise, stable, lowercase kebab-case IDs for every `@milestone` and `@task` (e.g., `ms-architecture`, `task-design-data-flow`). Do NOT duplicate any milestone ID or task ID.
+6. **Stable identifiers & clean headings:** Use concise, stable, lowercase kebab-case IDs for every `@milestone` and `@task` (e.g., `ms-architecture`, `task-design-data-flow`). Do NOT duplicate any milestone ID or task ID. Do **NOT** include redundant sequential numbers or structural labels such as `1.`, `9.`, `Milestone 0 —`, or `Task 1.2 —` in milestone or task heading text; OVERRIDE automatically numbers milestones and tasks sequentially. Preserve meaningful technical numbers, versions, and identifiers (e.g., `.NET 8`, `Python 3.12`, `pgvector 0.7`, `OAuth 2.0`, `HTTP/2`).
 7. **Output format:** Return **one complete `.md` file** starting with YAML front matter (`---`) and containing ONLY valid tagged Markdown. Do NOT include prose outside the document. Do NOT include `<script>`, `<iframe>`, or executable HTML.
 
 ## Exact Supported Format (`formatVersion: "1.0"`)

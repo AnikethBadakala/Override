@@ -2,7 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ChangeEv
 import {
   AlertTriangle,
   BarChart3,
-  BookMarked,
   CheckCircle2,
   Database,
   Eye,
@@ -81,7 +80,6 @@ import { ProjectManagementAdmin } from './ProjectManagementAdmin';
 import { UserDataActionModal, type UserDataActionMode } from './UserDataActionModal';
 import { AdminAssessmentSummariesPanel } from './AdminAssessmentSummariesPanel';
 import { AssessmentPromptsAdmin } from './AssessmentPromptsAdmin';
-import { ReferenceLibraryAdmin } from './ReferenceLibraryAdmin';
 import './admin.css';
 
 const LearningAnalyticsPanel = lazy(() =>
@@ -91,7 +89,7 @@ const ProjectAnalyticsPanel = lazy(() =>
   import('./ProjectAnalyticsPanel').then((m) => ({ default: m.ProjectAnalyticsPanel })),
 );
 
-type AdminTab = 'users' | 'content' | 'projects' | 'prompts' | 'references' | 'analytics';
+type AdminTab = 'users' | 'content' | 'projects' | 'prompts' | 'analytics';
 type AnalyticsSubTab = 'knowledge' | 'projects' | 'assessments';
 type ContentSubTab = 'categories' | 'topics' | 'import-v2' | 'manage' | 'lifecycle' | 'lessons' | 'catalog' | 'availability' | 'history';
 
@@ -642,16 +640,6 @@ export function AdminPage() {
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === 'references'}
-          className={`admin-tab ${activeTab === 'references' ? 'active' : ''}`}
-          onClick={() => setActiveTab('references')}
-        >
-          <BookMarked size={16} />
-          <span>Reference Management</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
           aria-selected={activeTab === 'analytics'}
           className={`admin-tab ${activeTab === 'analytics' ? 'active' : ''}`}
           onClick={() => setActiveTab('analytics')}
@@ -665,8 +653,6 @@ export function AdminPage() {
         <ProjectManagementAdmin onNotify={(msg) => setToastMsg(msg)} />
       ) : activeTab === 'prompts' ? (
         <AssessmentPromptsAdmin />
-      ) : activeTab === 'references' ? (
-        <ReferenceLibraryAdmin />
       ) : activeTab === 'analytics' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div className="admin-tabs" role="tablist" aria-label="Analytics views">

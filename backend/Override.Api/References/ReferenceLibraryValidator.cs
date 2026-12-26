@@ -9,6 +9,7 @@ public static class ReferenceLibraryLimits
     public const int MaxContentLengthChars = 4_000_000; // ~4M chars
     public const int MaxTitleLength = 250;
     public const int MaxDescriptionLength = 1000;
+    public const int MaxUrlLength = 2048;
     public const int MaxCategoryNameLength = 120;
     public const int MaxCategoryDescriptionLength = 500;
     public const int MaxTagsCount = 20;
@@ -129,6 +130,43 @@ public static partial class ReferenceLibraryValidator
 
         var hasErrors = issues.Any(i => i.Severity == "error");
         return new(!hasErrors, issues, byteLength, content.Length, lines, readingMinutes);
+    }
+
+    public static string? ValidateExternalUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return "A valid HTTP or HTTPS URL is required.";
+        }
+
+        var trimmed = url.Trim();
+        if (trimmed.Length > ReferenceLibraryLimits.MaxUrlLength)
+        {
+            return $"URL must be {ReferenceLibraryLimits.MaxUrlLength} characters or fewer.";
+        }
+
+        if (trimmed.Any(char.IsControl) || trimmed.Contains(' '))
+        {
+            return "URL contains invalid whitespace or control characters.";
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri))
+        {
+            return "URL must be a valid absolute HTTP or HTTPS address (e.g. https://example.com).";
+        }
+
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return "Only HTTP and HTTPS URLs are allowed.";
+        }
+
+        if (string.IsNullOrWhiteSpace(uri.Host))
+        {
+            return "URL must include a valid hostname.";
+        }
+
+        return null;
     }
 
     public static string? ValidateTitle(string? title)

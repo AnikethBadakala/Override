@@ -637,21 +637,45 @@ public static partial class LessonService
                 .Where(l => l.TopicId == lesson.TopicId && l.IsActivePublished && l.Id != lesson.Id)
                 .ToListAsync(cancellationToken);
 
-            foreach (var prev in currentlyActive)
-            {
-                prev.IsActivePublished = false;
-                prev.UpdatedAtUtc = DateTimeOffset.UtcNow;
-            }
+            var now = DateTimeOffset.UtcNow;
 
-            // Flush deactivation first so PostgreSQL's unique partial index never collides mid-update.
             if (currentlyActive.Count > 0)
             {
+                var supersededIds = currentlyActive.Select(x => x.Id).ToList();
+                var titleMap = currentlyActive.ToDictionary(x => x.Id, x => x.Title);
+
+                // Snapshot historical lesson title on any assessment attempts referencing superseded revisions
+                // before purging their educational content payloads.
+                var attemptsToSnapshot = await dbContext.AssessmentAttempts
+                    .Where(a => a.LessonId != null && supersededIds.Contains(a.LessonId.Value)
+                                && (a.HistoricalLessonTitle == null || a.HistoricalLessonTitle == ""))
+                    .ToListAsync(cancellationToken);
+                foreach (var attempt in attemptsToSnapshot)
+                {
+                    if (attempt.LessonId.HasValue && titleMap.TryGetValue(attempt.LessonId.Value, out var t))
+                    {
+                        attempt.HistoricalLessonTitle = t;
+                    }
+                }
+
+                foreach (var prev in currentlyActive)
+                {
+                    prev.IsActivePublished = false;
+                    // Retain metadata row only; remove superseded educational JSON payload.
+                    prev.DocumentJson = "{}";
+                    prev.PayloadPurged = true;
+                    prev.PayloadPurgedAtUtc = now;
+                    prev.UpdatedAtUtc = now;
+                }
+
+                // Flush deactivation first so PostgreSQL's unique partial index never collides mid-update.
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
 
-            var now = DateTimeOffset.UtcNow;
             lesson.Status = LessonStatuses.Published;
             lesson.IsActivePublished = true;
+            lesson.PayloadPurged = false;
+            lesson.PayloadPurgedAtUtc = null;
             lesson.PublishedByUserId = adminUserId;
             lesson.PublishedAtUtc = now;
             lesson.UpdatedAtUtc = now;
@@ -719,6 +743,93 @@ public static partial class LessonService
             {
                 await transaction.RollbackAsync(cancellationToken);
             }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Safely removes educational content payloads from superseded Knowledge Library revisions
+    /// while retaining metadata rows, active published content, unpublished replacement drafts,
+    /// and all learner/assessment foreign-key references.
+    /// Idempotent and repeatable.
+    /// </summary>
+    public static async Task<SupersededPayloadCleanupResult> PurgeSupersededPayloadsAsync(
+        OverrideDbContext dbContext,
+        string? topicId,
+        CancellationToken cancellationToken)
+    {
+        var query = dbContext.Lessons
+            .Where(l => !l.IsActivePublished && l.Status == LessonStatuses.Published && !l.PayloadPurged);
+
+        if (!string.IsNullOrWhiteSpace(topicId))
+        {
+            var tid = topicId.Trim();
+            query = query.Where(l => l.TopicId == tid);
+        }
+
+        var superseded = await query.ToListAsync(cancellationToken);
+        var preservedActiveCount = await dbContext.Lessons.AsNoTracking()
+            .CountAsync(l => l.IsActivePublished && (topicId == null || l.TopicId == topicId), cancellationToken);
+        var preservedDraftCount = await dbContext.Lessons.AsNoTracking()
+            .CountAsync(l => l.Status == LessonStatuses.Draft && !l.IsActivePublished && !l.PayloadPurged && (topicId == null || l.TopicId == topicId), cancellationToken);
+
+        if (superseded.Count == 0)
+        {
+            return new SupersededPayloadCleanupResult(0, 0, 0, preservedActiveCount, preservedDraftCount);
+        }
+
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        try
+        {
+            var ids = superseded.Select(x => x.Id).ToList();
+            var titleMap = superseded.ToDictionary(x => x.Id, x => x.Title);
+
+            var attempts = await dbContext.AssessmentAttempts
+                .Where(a => a.LessonId != null && ids.Contains(a.LessonId.Value)
+                            && (a.HistoricalLessonTitle == null || a.HistoricalLessonTitle == ""))
+                .ToListAsync(cancellationToken);
+            foreach (var attempt in attempts)
+            {
+                if (attempt.LessonId.HasValue && titleMap.TryGetValue(attempt.LessonId.Value, out var t))
+                {
+                    attempt.HistoricalLessonTitle = t;
+                }
+            }
+
+            long logicalBytesRemoved = 0;
+            var now = DateTimeOffset.UtcNow;
+            var affectedTopics = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var rev in superseded)
+            {
+                logicalBytesRemoved += Math.Max(0, Encoding.UTF8.GetByteCount(rev.DocumentJson) - 2); // "{}" is 2 bytes
+                rev.DocumentJson = "{}";
+                rev.PayloadPurged = true;
+                rev.PayloadPurgedAtUtc = now;
+                rev.UpdatedAtUtc = now;
+                affectedTopics.Add(rev.TopicId);
+            }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            return new SupersededPayloadCleanupResult(
+                PurgedCount: superseded.Count,
+                LogicalBytesRemoved: logicalBytesRemoved,
+                AffectedTopicCount: affectedTopics.Count,
+                PreservedActiveCount: preservedActiveCount,
+                PreservedDraftCount: preservedDraftCount);
+        }
+        catch
+        {
+            if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
             throw;
         }
     }
@@ -1222,3 +1333,10 @@ public sealed record LessonImportOutcome(
     IReadOnlyList<string> Errors,
     IReadOnlyList<string> Warnings,
     string Message);
+
+public sealed record SupersededPayloadCleanupResult(
+    int PurgedCount,
+    long LogicalBytesRemoved,
+    int AffectedTopicCount,
+    int PreservedActiveCount,
+    int PreservedDraftCount);

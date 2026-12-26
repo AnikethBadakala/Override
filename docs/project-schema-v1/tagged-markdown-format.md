@@ -45,11 +45,13 @@ Directives are strictly ignored inside fenced code blocks (`` ``` `` or `~~~`).
 - `<!-- @section: resources -->` — Bullet list mapped to `resources`.
 - `<!-- @milestone: <id> | scope: common|dotnet|python | phase: <Phase Name> | estimatedMinutes: <int> -->`
   - First `#` or `##` heading becomes `milestone.title`.
+  - Write clean titles **without** leading sequential numbers or structural labels (e.g., write `# Establish the baseline`, not `# 9. Milestone 0 — Establish the baseline`). OVERRIDE applies sequential numbering automatically and normalizes redundant structural prefixes on import and display while preserving meaningful technical numbers (e.g., `.NET 8`, `pgvector 0.7`, `OAuth 2.0`).
   - Any prose before the first `@task` becomes `milestone.summary`.
   - Phases are completely dynamic and drive project workspace navigation grouping.
 - `<!-- @task: <id> | optional: true|false | scope: common|dotnet|python -->`
   - Must appear inside a `@milestone`.
   - First `##`/`###`/`#` heading becomes `task.title`.
+  - Write clean task titles without redundant leading numbers (e.g., write `## Configure Docker Compose`, not `## 1. Task 1.1 — Configure Docker Compose`).
   - Content is segmented into `markdown`, `code` (supports `fileName=...` in fence info), and `mermaid` blocks.
 - Sub-directives inside a `@task`:
   - `<!-- @expected-output: <Title> -->`

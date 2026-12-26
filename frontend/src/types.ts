@@ -394,6 +394,9 @@ export interface AdminLessonSummary {
   publishedAtUtc: string | null;
   createdAtUtc: string;
   updatedAtUtc: string;
+  payloadPurged?: boolean;
+  payloadPurgedAtUtc?: string | null;
+  publishedByDisplayName?: string | null;
 }
 
 export interface AdminLessonDetail extends AdminLessonSummary {

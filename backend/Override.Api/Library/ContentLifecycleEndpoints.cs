@@ -567,6 +567,13 @@ public static class ContentLifecycleEndpoints
                 .FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
             if (sourceLesson is null) return Results.NotFound();
 
+            if (sourceLesson.PayloadPurged)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Cannot restore this superseded revision because its educational payload was removed; only metadata is retained.");
+            }
+
             var isRelational = dbContext.Database.IsRelational();
             await using var transaction = isRelational
                 ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
@@ -633,6 +640,39 @@ public static class ContentLifecycleEndpoints
             }
         }).RequireAuthorization(AuthPolicies.AdminOnly)
           .WithName("AdminRestoreLessonRevision");
+
+        // =========================================================
+        // Safe Superseded Knowledge Library Payload Cleanup (Idempotent)
+        // =========================================================
+
+        app.MapPost("/api/admin/lessons/purge-superseded", async (
+            string? topicId,
+            HttpContext httpContext,
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var adminUserId = httpContext.User.GetUserId();
+            if (adminUserId is null) return Results.Unauthorized();
+
+            var result = await Override.Api.Lessons.LessonService.PurgeSupersededPayloadsAsync(
+                dbContext, topicId, cancellationToken);
+
+            AddAuditLog(
+                dbContext,
+                adminUserId.Value,
+                action: "PurgeSupersededLessonPayloads",
+                targetType: "Lesson",
+                targetId: string.IsNullOrWhiteSpace(topicId) ? "all" : topicId.Trim(),
+                targetTitle: "Knowledge Library superseded payload cleanup",
+                revision: null,
+                result: "Succeeded",
+                reason: "Metadata-only retention policy",
+                metadata: result);
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return Results.Ok(result);
+        }).RequireAuthorization(AuthPolicies.AdminOnly)
+          .WithName("AdminPurgeSupersededLessonPayloads");
 
         // =========================================================
         // Administrative Audit Log Query

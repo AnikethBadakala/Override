@@ -1,26 +1,24 @@
+export type ReferenceType = 'markdown' | 'website';
 export type ReferenceDocumentStatus = 'Draft' | 'Published' | 'Unpublished';
-
-export interface ReferenceCategory {
-  id: string;
-  name: string;
-  slug: string;
-  description: string | null;
-  displayOrder: number;
-  documentCount: number;
-  updatedAtUtc: string;
-}
 
 export interface ReferenceDocumentSummary {
   id: string;
   title: string;
   slug: string;
   description: string | null;
-  categoryId: string;
-  categoryName: string;
+  referenceType: ReferenceType;
+  externalUrl: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
   tags: string[];
   status: ReferenceDocumentStatus;
   contentLengthBytes: number;
   sourceFileName: string | null;
+  uploadedByUserId: string | null;
+  uploadedByDisplayName: string | null;
+  updatedByDisplayName: string | null;
+  canEdit: boolean;
+  canDelete: boolean;
   publishedAtUtc: string | null;
   createdAtUtc: string;
   updatedAtUtc: string;

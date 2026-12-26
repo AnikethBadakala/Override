@@ -1,10 +1,9 @@
 import { apiFetch } from '../../lib/api';
 import type {
-  ReferenceCategory,
   ReferenceDocumentDetail,
-  ReferenceDocumentStatus,
   ReferenceDocumentSummary,
   ReferencePagedResponse,
+  ReferenceType,
   ReferenceValidationResult,
 } from './referenceTypes';
 
@@ -49,20 +48,10 @@ function buildQs(params: Record<string, string | number | undefined>): string {
   return q ? `?${q}` : '';
 }
 
-// Learner APIs
-export function fetchReferenceCategories(signal?: AbortSignal): Promise<ReferenceCategory[]> {
-  return apiJson('/api/references/categories', { signal });
-}
-
-export function fetchReferenceTags(signal?: AbortSignal): Promise<string[]> {
-  return apiJson('/api/references/tags', { signal });
-}
-
 export function fetchPublishedReferences(
   params: {
     search?: string;
-    categoryId?: string;
-    tag?: string;
+    type?: ReferenceType;
     sortBy?: 'updated_desc' | 'title_asc' | 'title_desc';
     page?: number;
     pageSize?: number;
@@ -79,111 +68,36 @@ export function fetchPublishedReferenceDetail(
   return apiJson(`/api/references/${encodeURIComponent(id)}`, { signal });
 }
 
-// Admin APIs
-export function fetchAdminReferences(
-  params: {
-    search?: string;
-    categoryId?: string;
-    status?: string;
-    sortBy?: string;
-    page?: number;
-    pageSize?: number;
-  },
-  signal?: AbortSignal,
-): Promise<ReferencePagedResponse<ReferenceDocumentSummary>> {
-  return apiJson(`/api/admin/references${buildQs(params)}`, { signal });
-}
-
-export function fetchAdminReferenceDetail(
-  id: string,
-  signal?: AbortSignal,
-): Promise<ReferenceDocumentDetail> {
-  return apiJson(`/api/admin/references/${encodeURIComponent(id)}`, { signal });
-}
-
-export function validateAdminReferenceMarkdown(
-  fileName: string | undefined,
-  content: string,
-): Promise<ReferenceValidationResult> {
-  return apiJson('/api/admin/references/validate', {
-    method: 'POST',
-    body: JSON.stringify({ fileName, content }),
-  });
-}
-
-export function createAdminReference(payload: {
+export function createReference(payload: {
   title: string;
-  categoryId: string;
+  referenceType: ReferenceType;
   description?: string;
-  tags: string[];
-  markdownContent: string;
+  externalUrl?: string;
+  markdownContent?: string;
   sourceFileName?: string;
-  publishImmediately: boolean;
-}): Promise<{ document: ReferenceDocumentDetail; validation: ReferenceValidationResult }> {
-  return apiJson('/api/admin/references', {
+}): Promise<{ document: ReferenceDocumentDetail; validation: ReferenceValidationResult | null }> {
+  return apiJson('/api/references', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
 }
 
-export function updateAdminReference(
+export function updateReference(
   id: string,
   payload: {
     title: string;
-    categoryId: string;
     description?: string;
-    tags: string[];
+    externalUrl?: string;
     markdownContent?: string;
     sourceFileName?: string;
   },
 ): Promise<{ document: ReferenceDocumentDetail; validation: ReferenceValidationResult | null }> {
-  return apiJson(`/api/admin/references/${encodeURIComponent(id)}`, {
+  return apiJson(`/api/references/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: JSON.stringify(payload),
   });
 }
 
-export function setAdminReferenceStatus(
-  id: string,
-  status: ReferenceDocumentStatus,
-): Promise<{ status: ReferenceDocumentStatus }> {
-  return apiJson(`/api/admin/references/${encodeURIComponent(id)}/status`, {
-    method: 'PATCH',
-    body: JSON.stringify({ status }),
-  });
-}
-
-export function deleteAdminReference(id: string): Promise<void> {
-  return apiJson(`/api/admin/references/${encodeURIComponent(id)}`, { method: 'DELETE' });
-}
-
-export function fetchAdminReferenceCategories(signal?: AbortSignal): Promise<ReferenceCategory[]> {
-  return apiJson('/api/admin/references/categories', { signal });
-}
-
-export function createAdminReferenceCategory(payload: {
-  name: string;
-  description?: string;
-  displayOrder: number;
-}): Promise<ReferenceCategory> {
-  return apiJson('/api/admin/references/categories', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export function updateAdminReferenceCategory(
-  id: string,
-  payload: { name: string; description?: string; displayOrder: number },
-): Promise<ReferenceCategory> {
-  return apiJson(`/api/admin/references/categories/${encodeURIComponent(id)}`, {
-    method: 'PUT',
-    body: JSON.stringify(payload),
-  });
-}
-
-export function deleteAdminReferenceCategory(id: string): Promise<void> {
-  return apiJson(`/api/admin/references/categories/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-  });
+export function deleteReference(id: string): Promise<void> {
+  return apiJson(`/api/references/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }

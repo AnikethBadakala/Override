@@ -189,10 +189,12 @@ export function ReferenceReaderPage() {
         </Link>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center', marginBottom: '0.4rem' }}>
-          <span className="badge badge-neutral">{doc.categoryName}</span>
           <span className="badge badge-lavender">
             <FileText size={12} /> Markdown
           </span>
+          {doc.uploadedByDisplayName ? (
+            <span className="stat-subtext">Added by {doc.uploadedByDisplayName}</span>
+          ) : null}
           <span className="stat-subtext">
             Updated {new Date(doc.updatedAtUtc).toLocaleDateString()}
           </span>
@@ -200,13 +202,6 @@ export function ReferenceReaderPage() {
 
         <h1 className="page-title">{doc.title}</h1>
         {doc.description ? <p className="page-subtitle">{doc.description}</p> : null}
-        {doc.tags.length > 0 ? (
-          <div className="ref-tag-row" style={{ marginTop: '0.5rem' }}>
-            {doc.tags.map((t) => (
-              <span key={t} className="ref-tag-chip">#{t}</span>
-            ))}
-          </div>
-        ) : null}
       </div>
 
       {/* Independent In-Document Search */}

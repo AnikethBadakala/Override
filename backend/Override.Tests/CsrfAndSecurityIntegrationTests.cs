@@ -161,67 +161,62 @@ public sealed class CsrfAndSecurityIntegrationTests
     }
 
     [Fact]
-    public async Task ReferenceCategoriesAndUpload_RejectMissingAndWrongCsrf_AcceptCorrectHeader_AndBlockLearner()
+    public async Task References_RejectMissingAndWrongCsrf_AcceptCorrectHeader_AndEnforceOwnership()
     {
         using var factory = new BackendTestFactory();
 
-        // Admin with wrong header X-Override-CSRF (reproduces Defect B)
-        var wrongHeaderAdmin = await CreateAuthenticatedClientAsync(
-            factory, "Ref Admin", AdminAccessId, AppRoles.Admin,
+        // Wrong header X-Override-CSRF is rejected with 403
+        var wrongHeaderUser = await CreateAuthenticatedClientAsync(
+            factory, "Ref Learner", LearnerAccessId, AppRoles.Learner,
             includeCsrfHeader: false,
             customHeaderName: "X-Override-CSRF",
             customHeaderValue: "1");
 
-        var wrongCatRes = await wrongHeaderAdmin.PostAsJsonAsync("/api/admin/references/categories", new
-        {
-            name = "Networking",
-            description = "Load balancers and proxies",
-            displayOrder = 1
-        });
-        Assert.Equal(HttpStatusCode.Forbidden, wrongCatRes.StatusCode);
-        Assert.Contains("Missing required CSRF protection header.", await wrongCatRes.Content.ReadAsStringAsync());
-
-        // Admin with valid CSRF header succeeds
-        wrongHeaderAdmin.DefaultRequestHeaders.Remove("X-Override-CSRF");
-        wrongHeaderAdmin.DefaultRequestHeaders.Add(AuthConstants.CsrfHeaderName, AuthConstants.CsrfHeaderValue);
-
-        var createCatRes = await wrongHeaderAdmin.PostAsJsonAsync("/api/admin/references/categories", new
-        {
-            name = "Networking",
-            description = "Load balancers and proxies",
-            displayOrder = 1
-        });
-        Assert.Equal(HttpStatusCode.Created, createCatRes.StatusCode);
-        var createdCat = await createCatRes.Content.ReadFromJsonAsync<CreatedCategoryDto>();
-        Assert.NotNull(createdCat);
-
-        // Create Markdown reference document
-        var createDocRes = await wrongHeaderAdmin.PostAsJsonAsync("/api/admin/references", new
+        var wrongRes = await wrongHeaderUser.PostAsJsonAsync("/api/references", new
         {
             title = "Load Balancer Reference",
-            categoryId = createdCat!.Id,
+            referenceType = "website",
             description = "Reference guide",
-            tags = new[] { "networking", "load-balancer" },
+            externalUrl = "https://example.com/load-balancers"
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, wrongRes.StatusCode);
+        Assert.Contains("Missing required CSRF protection header.", await wrongRes.Content.ReadAsStringAsync());
+
+        // Valid CSRF header succeeds for authenticated learner (immediately available)
+        wrongHeaderUser.DefaultRequestHeaders.Remove("X-Override-CSRF");
+        wrongHeaderUser.DefaultRequestHeaders.Add(AuthConstants.CsrfHeaderName, AuthConstants.CsrfHeaderValue);
+
+        var createDocRes = await wrongHeaderUser.PostAsJsonAsync("/api/references", new
+        {
+            title = "Load Balancer Reference",
+            referenceType = "markdown",
+            description = "Reference guide",
             markdownContent = "# Load Balancing\n\nLayer 4 vs Layer 7.",
-            sourceFileName = "load-balancer.md",
-            publishImmediately = true
+            sourceFileName = "load-balancer.md"
         });
         Assert.Equal(HttpStatusCode.Created, createDocRes.StatusCode);
+        var createdDoc = await createDocRes.Content.ReadFromJsonAsync<CreatedReferenceEnvelope>();
+        Assert.NotNull(createdDoc?.Document);
+        var docId = createdDoc!.Document!.Id;
 
-        // Learner is blocked from admin reference endpoints even with valid CSRF header
-        var learner = await CreateAuthenticatedClientAsync(
-            factory, "Learner Ref", LearnerAccessId, AppRoles.Learner, includeCsrfHeader: true);
-        var learnerCatRes = await learner.PostAsJsonAsync("/api/admin/references/categories", new
+        // Another learner CAN read it, but CANNOT edit or delete it
+        var otherLearner = await CreateAuthenticatedClientAsync(
+            factory, "Other Learner", OtherLearnerAccessId, AppRoles.Learner, includeCsrfHeader: true);
+        Assert.Equal(HttpStatusCode.OK, (await otherLearner.GetAsync("/api/references")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await otherLearner.PutAsJsonAsync($"/api/references/{docId}", new
         {
-            name = "Unauthorized Cat",
-            displayOrder = 2
-        });
-        Assert.Equal(HttpStatusCode.Forbidden, learnerCatRes.StatusCode);
+            title = "Unauthorized Edit"
+        })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await otherLearner.DeleteAsync($"/api/references/{docId}")).StatusCode);
 
-        // Learner CAN read published references
-        var learnerReadRes = await learner.GetAsync("/api/references");
-        Assert.Equal(HttpStatusCode.OK, learnerReadRes.StatusCode);
+        // Admin CAN delete any reference
+        var admin = await CreateAuthenticatedClientAsync(
+            factory, "Ref Admin", AdminAccessId, AppRoles.Admin, includeCsrfHeader: true);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/references/{docId}")).StatusCode);
     }
+
+    private sealed record CreatedReferenceEnvelope(CreatedReferenceDto? Document);
+    private sealed record CreatedReferenceDto(Guid Id);
 
     [Fact]
     public async Task Assessments_EnforcePrivateOwnership_AndBlockUnauthenticatedAccess()
@@ -233,7 +228,7 @@ public sealed class CsrfAndSecurityIntegrationTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/assessments")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/assessment-prompts")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/references")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/admin/references/categories")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.PostAsJsonAsync("/api/references", new { title = "x", referenceType = "website", externalUrl = "https://example.com" })).StatusCode);
 
         // Owner uploads an assessment
         var owner = await CreateAuthenticatedClientAsync(

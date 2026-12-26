@@ -1671,7 +1671,7 @@ public static partial class ProjectMarkdownParser
             var d = new Dictionary<string, object?>
             {
                 ["id"] = Id,
-                ["title"] = Title,
+                ["title"] = ProjectHeadingNormalizer.NormalizeHeading(Title),
                 ["scope"] = Scope,
                 ["tasks"] = Tasks.Select(t => t.ToDto()).ToArray()
             };
@@ -1698,7 +1698,7 @@ public static partial class ProjectMarkdownParser
             var d = new Dictionary<string, object?>
             {
                 ["id"] = Id,
-                ["title"] = Title,
+                ["title"] = ProjectHeadingNormalizer.NormalizeHeading(Title),
                 ["optional"] = Optional,
                 ["blocks"] = Blocks.ToArray()
             };
