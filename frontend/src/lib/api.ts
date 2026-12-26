@@ -51,6 +51,85 @@ import type {
 // In local development, Vite proxies /api/* to http://localhost:5180 (see vite.config.ts).
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
+// Must match backend AuthConstants.CsrfHeaderName / AuthConstants.CsrfHeaderValue.
+export const CSRF_HEADER_NAME = 'X-Override-Requested-With';
+export const CSRF_HEADER_VALUE = '1';
+
+const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+function isSameOriginUrl(url: URL, expectedOrigin: string): boolean {
+  try {
+    return url.origin === new URL(expectedOrigin).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves a request target strictly against the trusted OVERRIDE API base URL.
+ * Throws if an external/untrusted URL is supplied so credentials and CSRF headers never leak.
+ */
+export function resolveTrustedApiUrl(path: string): string {
+  if (path.startsWith('/') && !path.startsWith('//')) {
+    return `${API_BASE_URL}${path}`;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(path);
+  } catch {
+    throw new Error(`Invalid API path: ${path}`);
+  }
+
+  const matchesConfiguredBase =
+    API_BASE_URL.length > 0 && isSameOriginUrl(parsed, API_BASE_URL);
+  const matchesWindowOrigin =
+    typeof window !== 'undefined' &&
+    Boolean(window.location?.origin) &&
+    isSameOriginUrl(parsed, window.location.origin);
+
+  if (!matchesConfiguredBase && !matchesWindowOrigin) {
+    throw new Error(`Refusing to send authenticated request to untrusted origin: ${parsed.origin}`);
+  }
+
+  return parsed.toString();
+}
+
+/**
+ * Centralized authenticated fetch wrapper for all OVERRIDE API requests.
+ * Automatically attaches credentials and required CSRF protection header for state-changing methods,
+ * preserves caller headers without allowing CSRF header removal, and preserves FormData multipart boundaries.
+ */
+export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const url = resolveTrustedApiUrl(path);
+  const method = (init.method ?? 'GET').toUpperCase();
+  const headers = new Headers(init.headers);
+
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json');
+  }
+
+  const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
+  if (isFormData) {
+    // Let the browser generate the multipart boundary automatically.
+    headers.delete('Content-Type');
+  } else if (init.body !== undefined && init.body !== null && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  if (!SAFE_HTTP_METHODS.has(method)) {
+    // Enforce mandatory CSRF header after copying caller headers so it cannot be stripped.
+    headers.set(CSRF_HEADER_NAME, CSRF_HEADER_VALUE);
+  }
+
+  return fetch(url, {
+    ...init,
+    method,
+    headers,
+    credentials: 'include',
+  });
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -99,22 +178,8 @@ async function requestJson<T>(
   } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET';
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  };
-
-  if (method !== 'GET') {
-    headers['X-Override-Requested-With'] = '1';
-  }
-
-  if (options.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await apiFetch(path, {
     method,
-    headers,
-    credentials: 'include',
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     signal: options.signal,
   });
@@ -213,13 +278,8 @@ async function requestFormData<T>(
   formData: FormData,
   signal?: AbortSignal,
 ): Promise<{ status: number; data: T }> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await apiFetch(path, {
     method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'X-Override-Requested-With': '1',
-    },
-    credentials: 'include',
     body: formData,
     signal,
   });

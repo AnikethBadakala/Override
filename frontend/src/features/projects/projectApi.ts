@@ -1,3 +1,4 @@
+import { API_BASE_URL, apiFetch } from '../../lib/api';
 import type { PagedResponse } from '../../types';
 import type {
   AdminProjectRevisionItem,
@@ -12,23 +13,8 @@ import type {
   UserProjectHistoryItem,
 } from './projectTypes';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
-const CSRF_HEADERS = { 'X-Override-CSRF': '1' };
-
 async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  const method = (init.method ?? 'GET').toUpperCase();
-  if (method !== 'GET' && method !== 'HEAD') {
-    headers.set('X-Override-CSRF', '1');
-  }
-  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-  const res = await fetch(`${API_BASE}${path}`, {
-    credentials: 'include',
-    ...init,
-    headers,
-  });
+  const res = await apiFetch(path, init);
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     try {
@@ -109,7 +95,7 @@ export function removeProjectBookmark(projectId: string): Promise<void> {
 }
 
 export function getPackageDownloadUrl(projectId: string, packageId: string): string {
-  return `${API_BASE}/api/projects/${encodeURIComponent(projectId)}/packages/${encodeURIComponent(packageId)}/download`;
+  return `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/packages/${encodeURIComponent(packageId)}/download`;
 }
 
 // --- Admin ---
@@ -164,7 +150,7 @@ export function validateProjectUpload(projectJson: File, targetProjectId?: strin
   const fd = new FormData();
   fd.append('projectJson', projectJson);
   if (targetProjectId) fd.append('targetProjectId', targetProjectId);
-  return apiJson('/api/admin/projects/validate', { method: 'POST', body: fd, headers: CSRF_HEADERS });
+  return apiJson('/api/admin/projects/validate', { method: 'POST', body: fd });
 }
 
 export function importNewProject(payload: {
@@ -180,7 +166,7 @@ export function importNewProject(payload: {
   fd.append('projectJson', payload.projectJson);
   if (payload.dotnetZip) fd.append('dotnetZip', payload.dotnetZip);
   if (payload.pythonZip) fd.append('pythonZip', payload.pythonZip);
-  return apiJson('/api/admin/projects/import-new', { method: 'POST', body: fd, headers: CSRF_HEADERS });
+  return apiJson('/api/admin/projects/import-new', { method: 'POST', body: fd });
 }
 
 export function importProjectRevision(
@@ -191,7 +177,7 @@ export function importProjectRevision(
   fd.append('projectJson', payload.projectJson);
   if (payload.dotnetZip) fd.append('dotnetZip', payload.dotnetZip);
   if (payload.pythonZip) fd.append('pythonZip', payload.pythonZip);
-  return apiJson(`/api/admin/projects/${encodeURIComponent(projectId)}/import-revision`, { method: 'POST', body: fd, headers: CSRF_HEADERS });
+  return apiJson(`/api/admin/projects/${encodeURIComponent(projectId)}/import-revision`, { method: 'POST', body: fd });
 }
 
 export function uploadProjectPackage(revisionId: string, file: File, packageKind: 'source' | 'resource', language?: ProjectLanguage, resourceKey?: string): Promise<{ message: string }> {
@@ -200,7 +186,7 @@ export function uploadProjectPackage(revisionId: string, file: File, packageKind
   fd.append('packageKind', packageKind);
   if (language) fd.append('language', language);
   if (resourceKey) fd.append('resourceKey', resourceKey);
-  return apiJson(`/api/admin/projects/revisions/${encodeURIComponent(revisionId)}/packages`, { method: 'POST', body: fd, headers: CSRF_HEADERS });
+  return apiJson(`/api/admin/projects/revisions/${encodeURIComponent(revisionId)}/packages`, { method: 'POST', body: fd });
 }
 
 export function publishProjectRevision(revisionId: string): Promise<{ id: string; revision: number; status: string }> {
