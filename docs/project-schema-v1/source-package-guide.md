@@ -2,10 +2,23 @@
 
 ## Deliverables
 
-1. Project content JSON (`schemaVersion: "1.0"`, max **5 MB**).
-2. Complete C#/.NET reference source code ZIP (max **15 MB**).
-3. Complete Python reference source code ZIP (max **15 MB**).
-4. Optional supporting resources (`.json`, `.csv`, `.txt`, `.md`, `.yaml`, `.yml`, `.xml`, `.sql`, `.env.example`, `.zip`, `.pdf`, max **10 MB** each).
+1. Project content file: **Tagged Markdown** (`.md` / `.markdown`, `formatVersion: "1.0"`) OR canonical **Project JSON** (`schemaVersion: "1.0"`), max **5 MB**.
+2. **Optional** C#/.NET reference source code ZIP (max **15 MB**).
+3. **Optional** Python reference source code ZIP (max **15 MB**).
+4. **Optional** supporting resources (`.json`, `.csv`, `.txt`, `.md`, `.yaml`, `.yml`, `.xml`, `.sql`, `.env.example`, `.zip`, `.pdf`, max **10 MB** each).
+
+### Optional Source Package Publishing
+
+Source code ZIP packages are **optional**. Administrators may publish:
+- Guide only (Tagged Markdown or JSON with no ZIPs)
+- Guide with .NET ZIP only
+- Guide with Python ZIP only
+- Guide with both .NET and Python ZIPs
+- Guide with optional supporting resources
+
+Unavailable download options are hidden in the learner workspace. Optional ZIPs do **not** remove the requirement for meaningful .NET and Python implementation summaries in the project document.
+
+When a project is imported via Tagged Markdown, the original `.md`/`.markdown` file is retained as a revision-associated `source_markdown` record accessible only to administrators for download.
 
 ## Persistence
 

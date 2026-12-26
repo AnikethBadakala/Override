@@ -1,6 +1,7 @@
 import { API_BASE_URL, apiFetch } from '../../lib/api';
 import type { PagedResponse } from '../../types';
 import type {
+  AdminProjectConversionPromptDetail,
   AdminProjectRevisionItem,
   AdminProjectSummary,
   ProjectAnalyticsResponse,
@@ -10,8 +11,10 @@ import type {
   ProjectDetailResponse,
   ProjectDocument,
   ProjectLanguage,
+  PublishedProjectConversionPrompt,
   UserProjectHistoryItem,
 } from './projectTypes';
+import type { PromptValidationResult } from '../assessments/promptTypes';
 
 async function apiJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await apiFetch(path, init);
@@ -98,6 +101,60 @@ export function getPackageDownloadUrl(projectId: string, packageId: string): str
   return `${API_BASE_URL}/api/projects/${encodeURIComponent(projectId)}/packages/${encodeURIComponent(packageId)}/download`;
 }
 
+export function getSourceMarkdownDownloadUrl(revisionId: string): string {
+  return `${API_BASE_URL}/api/admin/projects/revisions/${encodeURIComponent(revisionId)}/source-markdown`;
+}
+
+// --- Project Conversion Prompt ---
+export function fetchPublishedProjectConversionPrompt(
+  signal?: AbortSignal,
+): Promise<PublishedProjectConversionPrompt> {
+  return apiJson('/api/project-conversion-prompt', { signal });
+}
+
+export function fetchAdminProjectConversionPrompt(
+  signal?: AbortSignal,
+): Promise<AdminProjectConversionPromptDetail> {
+  return apiJson('/api/admin/project-conversion-prompt', { signal });
+}
+
+export function validateAdminProjectConversionPrompt(
+  templateContent: string,
+): Promise<PromptValidationResult> {
+  return apiJson('/api/admin/project-conversion-prompt/validate', {
+    method: 'POST',
+    body: JSON.stringify({ templateContent }),
+  });
+}
+
+export function saveAdminProjectConversionPromptDraft(payload: {
+  name?: string;
+  description?: string;
+  templateContent: string;
+  changeSummary?: string;
+}): Promise<{ revision: AdminProjectConversionPromptDetail['revisions'][number]; validation: PromptValidationResult }> {
+  return apiJson('/api/admin/project-conversion-prompt/drafts', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function publishAdminProjectConversionPromptRevision(
+  revisionId: string,
+): Promise<{ published: boolean; validation: PromptValidationResult }> {
+  return apiJson(`/api/admin/project-conversion-prompt/revisions/${encodeURIComponent(revisionId)}/publish`, {
+    method: 'POST',
+  });
+}
+
+export function restoreAdminProjectConversionPromptRevision(
+  revisionId: string,
+): Promise<{ restored: boolean; validation: PromptValidationResult }> {
+  return apiJson(`/api/admin/project-conversion-prompt/revisions/${encodeURIComponent(revisionId)}/restore`, {
+    method: 'POST',
+  });
+}
+
 // --- Admin ---
 export function fetchAdminProjectCategories(includeArchived = false): Promise<ProjectCategoryItem[]> {
   return apiJson(`/api/admin/project-categories${buildQs({ includeArchived })}`);
@@ -130,8 +187,9 @@ export function fetchAdminProjectRevisionDetail(revisionId: string): Promise<{ i
   return apiJson(`/api/admin/projects/revisions/${encodeURIComponent(revisionId)}`);
 }
 
-export function validateProjectUpload(projectJson: File, targetProjectId?: string): Promise<{
+export function validateProjectUpload(projectFile: File, targetProjectId?: string): Promise<{
   valid: boolean;
+  sourceFormat?: 'markdown' | 'json';
   errors: string[];
   warnings: string[];
   duplicateWarnings: Array<{ projectId: string; title: string; categoryId: string }>;
@@ -148,35 +206,38 @@ export function validateProjectUpload(projectJson: File, targetProjectId?: strin
   } | null;
 }> {
   const fd = new FormData();
-  fd.append('projectJson', projectJson);
+  fd.append('projectFile', projectFile);
   if (targetProjectId) fd.append('targetProjectId', targetProjectId);
   return apiJson('/api/admin/projects/validate', { method: 'POST', body: fd });
 }
 
 export function importNewProject(payload: {
   categoryId: string;
-  projectJson: File;
+  projectFile: File;
   dotnetZip?: File | null;
   pythonZip?: File | null;
+  resources?: File[];
   confirmDuplicate: boolean;
-}): Promise<{ status: string; projectId: string | null; revisionId: string | null; revision: number | null; title: string | null; errors: string[]; warnings: string[]; message: string }> {
+}): Promise<{ status: string; projectId: string | null; revisionId: string | null; revision: number | null; title: string | null; sourceFormat?: string; errors: string[]; warnings: string[]; message: string }> {
   const fd = new FormData();
   fd.append('categoryId', payload.categoryId);
   fd.append('confirmDuplicate', payload.confirmDuplicate ? 'true' : 'false');
-  fd.append('projectJson', payload.projectJson);
+  fd.append('projectFile', payload.projectFile);
   if (payload.dotnetZip) fd.append('dotnetZip', payload.dotnetZip);
   if (payload.pythonZip) fd.append('pythonZip', payload.pythonZip);
+  for (const rf of payload.resources ?? []) fd.append('resources', rf);
   return apiJson('/api/admin/projects/import-new', { method: 'POST', body: fd });
 }
 
 export function importProjectRevision(
   projectId: string,
-  payload: { projectJson: File; dotnetZip?: File | null; pythonZip?: File | null },
-): Promise<{ status: string; projectId: string | null; revisionId: string | null; revision: number | null; title: string | null; errors: string[]; warnings: string[]; message: string }> {
+  payload: { projectFile: File; dotnetZip?: File | null; pythonZip?: File | null; resources?: File[] },
+): Promise<{ status: string; projectId: string | null; revisionId: string | null; revision: number | null; title: string | null; sourceFormat?: string; errors: string[]; warnings: string[]; message: string }> {
   const fd = new FormData();
-  fd.append('projectJson', payload.projectJson);
+  fd.append('projectFile', payload.projectFile);
   if (payload.dotnetZip) fd.append('dotnetZip', payload.dotnetZip);
   if (payload.pythonZip) fd.append('pythonZip', payload.pythonZip);
+  for (const rf of payload.resources ?? []) fd.append('resources', rf);
   return apiJson(`/api/admin/projects/${encodeURIComponent(projectId)}/import-revision`, { method: 'POST', body: fd });
 }
 

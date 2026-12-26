@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Archive,
   ArchiveRestore,
+  Copy,
+  Download,
   FileJson,
   FolderGit2,
   History,
@@ -9,6 +11,7 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -21,6 +24,7 @@ import {
   fetchAdminProjectRevisions,
   fetchAdminProjects,
   fetchProjectDeleteImpact,
+  getSourceMarkdownDownloadUrl,
   importNewProject,
   importProjectRevision,
   publishProjectRevision,
@@ -36,8 +40,121 @@ import type {
   ProjectCategoryItem,
 } from '../projects/projectTypes';
 import { EmptyState, LoadingState, Modal } from '../../components/SharedUI';
+import { ProjectConversionPromptAdmin } from './ProjectConversionPromptAdmin';
 
-type SubTab = 'manage' | 'import' | 'categories';
+type SubTab = 'manage' | 'import' | 'categories' | 'prompt';
+
+const TAGGED_MARKDOWN_TEMPLATE = `---
+formatVersion: "1.0"
+title: "Sample Project Title"
+shortDescription: "Short summary of what learners will build locally."
+category: "RAG Engineering"
+difficulty: intermediate
+estimatedHours: 8
+tags: [ai, rag, local]
+technologies: [Ollama, React, Docker, PostgreSQL]
+hasZeroCostPath: true
+objectives:
+  - "Design and build a complete dual-language AI pipeline locally."
+  - "Verify functionality, security, and evaluation metrics."
+dotnetSummary: "ASP.NET Core Web API implementation with xUnit tests and React frontend."
+pythonSummary: "FastAPI implementation with pytest tests and React frontend."
+---
+
+<!-- @section: overview -->
+
+# Project Overview
+
+Describe the problem statement and high-level solution.
+
+<!-- @section: prerequisites -->
+
+# Prerequisite Knowledge
+
+## Core Concepts
+- **Embeddings**: Numeric vector representations of text meaning.
+- **Chunking**: Splitting documents into retrieval-sized windows.
+
+<!-- @section: cost-guide -->
+
+# Zero-Cost Implementation Guide
+
+| Tool | Tier | Local Alternative | Notes |
+| --- | --- | --- | --- |
+| Ollama | open-source | Ollama local daemon | Free local inference |
+
+<!-- @milestone: architecture | scope: common | phase: Design | estimatedMinutes: 20 -->
+
+# System Architecture
+
+<!-- @task: design-data-flow -->
+
+## Design the Data Flow
+
+\`\`\`mermaid
+flowchart LR
+  UI["React UI"] --> API[".NET or Python API"]
+  API --> DB["PostgreSQL"]
+\`\`\`
+
+<!-- @milestone: api-dotnet | scope: dotnet | phase: Development | estimatedMinutes: 45 -->
+
+# Build the .NET API
+
+<!-- @task: dotnet-health -->
+
+## Create Health Endpoint
+
+\`\`\`csharp
+app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+\`\`\`
+
+<!-- @expected-output: Health Response -->
+\`\`\`json
+{ "status": "ok" }
+\`\`\`
+
+<!-- @milestone: api-python | scope: python | phase: Development | estimatedMinutes: 45 -->
+
+# Build the Python API
+
+<!-- @task: python-health -->
+
+## Create Health Endpoint
+
+\`\`\`python
+from fastapi import FastAPI
+app = FastAPI()
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+\`\`\`
+
+<!-- @expected-output: Health Response -->
+\`\`\`json
+{"status": "ok"}
+\`\`\`
+
+<!-- @milestone: challenge | scope: common | phase: Extension -->
+
+# Independent Challenge
+
+<!-- @task: extend-citations | optional: true -->
+
+## Add Source Citations
+
+<!-- @challenge: Return Structured Citations -->
+Extend the API response to include source metadata for every answer.
+Requirements:
+- Include source name and chunk index.
+Constraints:
+- Do not use any paid external APIs.
+Hints:
+- Store metadata alongside the chunk record.
+Solution:
+Project metadata columns into the API response DTO.
+`;
 
 function statusBadge(status: string): string {
   switch (status) {
@@ -67,9 +184,10 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
   const [importMode, setImportMode] = useState<'create' | 'update'>('create');
   const [targetProjectId, setTargetProjectId] = useState('');
   const [importCatId, setImportCatId] = useState('');
-  const [jsonFile, setJsonFile] = useState<File | null>(null);
+  const [projectFile, setProjectFile] = useState<File | null>(null);
   const [dotnetZip, setDotnetZip] = useState<File | null>(null);
   const [pythonZip, setPythonZip] = useState<File | null>(null);
+  const [resourceFiles, setResourceFiles] = useState<File[]>([]);
   const [confirmDuplicate, setConfirmDuplicate] = useState(false);
   const [importBusy, setImportBusy] = useState<'validate' | 'import' | null>(null);
   const [validationRes, setValidationRes] = useState<Awaited<ReturnType<typeof validateProjectUpload>> | null>(null);
@@ -133,11 +251,11 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
   };
 
   const handleValidate = async () => {
-    if (!jsonFile) return;
+    if (!projectFile) return;
     setImportBusy('validate');
     setImportMsg(null);
     try {
-      const res = await validateProjectUpload(jsonFile, importMode === 'update' ? targetProjectId || undefined : undefined);
+      const res = await validateProjectUpload(projectFile, importMode === 'update' ? targetProjectId || undefined : undefined);
       setValidationRes(res);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Validation failed.');
@@ -147,7 +265,7 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
   };
 
   const handleImport = async () => {
-    if (!jsonFile) return;
+    if (!projectFile) return;
     setImportBusy('import');
     setImportMsg(null);
     try {
@@ -158,9 +276,10 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
         }
         const res = await importNewProject({
           categoryId: importCatId,
-          projectJson: jsonFile,
+          projectFile,
           dotnetZip,
           pythonZip,
+          resources: resourceFiles,
           confirmDuplicate,
         });
         setImportMsg(res.message);
@@ -171,16 +290,18 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
           return;
         }
         const res = await importProjectRevision(targetProjectId, {
-          projectJson: jsonFile,
+          projectFile,
           dotnetZip,
           pythonZip,
+          resources: resourceFiles,
         });
         setImportMsg(res.message);
         onNotify(res.message);
       }
-      setJsonFile(null);
+      setProjectFile(null);
       setDotnetZip(null);
       setPythonZip(null);
+      setResourceFiles([]);
       setValidationRes(null);
       setConfirmDuplicate(false);
       await loadAll();
@@ -189,6 +310,25 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
     } finally {
       setImportBusy(null);
     }
+  };
+
+  const handleCopyTemplate = async () => {
+    try {
+      await navigator.clipboard.writeText(TAGGED_MARKDOWN_TEMPLATE);
+      onNotify('Tagged Markdown template copied to clipboard.');
+    } catch {
+      onNotify('Clipboard access blocked. Use Download Sample instead.');
+    }
+  };
+
+  const handleDownloadSample = () => {
+    const blob = new Blob([TAGGED_MARKDOWN_TEMPLATE], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'override-project-sample-v1.md';
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleSaveCategory = async (e: FormEvent) => {
@@ -306,6 +446,9 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
         <button type="button" role="tab" aria-selected={subTab === 'categories'} className={`admin-tab ${subTab === 'categories' ? 'active' : ''}`} onClick={() => setSubTab('categories')}>
           <Plus size={15} /> Categories
         </button>
+        <button type="button" role="tab" aria-selected={subTab === 'prompt'} className={`admin-tab ${subTab === 'prompt' ? 'active' : ''}`} onClick={() => setSubTab('prompt')}>
+          <Sparkles size={15} /> Conversion Prompt
+        </button>
       </div>
 
       {subTab === 'manage' ? (
@@ -364,8 +507,12 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
                       <td><span className={`badge ${statusBadge(p.contentStatus)}`}>{p.contentStatus}</span></td>
                       <td>
                         <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
-                          <span className={`badge ${p.hasDotNetPackage ? 'badge-success' : 'badge-danger'}`}>.NET</span>
-                          <span className={`badge ${p.hasPythonPackage ? 'badge-success' : 'badge-danger'}`}>Python</span>
+                          <span className={`badge ${p.hasDotNetPackage ? 'badge-success' : 'badge-neutral'}`}>
+                            {p.hasDotNetPackage ? '.NET ZIP' : '.NET (Guide only)'}
+                          </span>
+                          <span className={`badge ${p.hasPythonPackage ? 'badge-success' : 'badge-neutral'}`}>
+                            {p.hasPythonPackage ? 'Python ZIP' : 'Python (Guide only)'}
+                          </span>
                         </div>
                       </td>
                       <td>
@@ -407,8 +554,16 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
       {subTab === 'import' ? (
         <section className="bento-card">
           <div className="bento-card-header">
-            <h2>Import AI Project (Schema V1.0)</h2>
-            <span className="badge badge-lavender">Saves as Draft First</span>
+            <h2>Import AI Project (Tagged Markdown or JSON V1.0)</h2>
+            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <button type="button" className="btn btn-secondary" onClick={() => void handleCopyTemplate()}>
+                <Copy size={13} /> Copy Template
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={handleDownloadSample}>
+                <Download size={13} /> Download Sample
+              </button>
+              <span className="badge badge-lavender">Upload → Validate → Draft → Publish</span>
+            </div>
           </div>
 
           <div className="admin-tabs" style={{ marginBottom: '1rem' }}>
@@ -440,26 +595,36 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
             )}
 
             <div className="admin-form-field">
-              <label htmlFor="proj-json">Project JSON (required, max 5 MB)</label>
-              <input id="proj-json" type="file" accept=".json,application/json" onChange={(e) => { setJsonFile(e.target.files?.[0] ?? null); setValidationRes(null); }} />
+              <label htmlFor="proj-json">Tagged Markdown (.md/.markdown) or JSON (required, max 5 MB)</label>
+              <input
+                id="proj-json"
+                type="file"
+                accept=".json,.md,.markdown,application/json,text/markdown"
+                onChange={(e) => { setProjectFile(e.target.files?.[0] ?? null); setValidationRes(null); }}
+              />
             </div>
 
             <div className="admin-form-field">
-              <label htmlFor="proj-dotnet">C#/.NET Source ZIP (max 15 MB)</label>
+              <label htmlFor="proj-dotnet">C#/.NET Source ZIP (optional, max 15 MB)</label>
               <input id="proj-dotnet" type="file" accept=".zip,application/zip" onChange={(e) => setDotnetZip(e.target.files?.[0] ?? null)} />
             </div>
 
             <div className="admin-form-field">
-              <label htmlFor="proj-python">Python Source ZIP (max 15 MB)</label>
+              <label htmlFor="proj-python">Python Source ZIP (optional, max 15 MB)</label>
               <input id="proj-python" type="file" accept=".zip,application/zip" onChange={(e) => setPythonZip(e.target.files?.[0] ?? null)} />
+            </div>
+
+            <div className="admin-form-field">
+              <label htmlFor="proj-resources">Supporting Resources (optional, max 10 MB each)</label>
+              <input id="proj-resources" type="file" multiple onChange={(e) => setResourceFiles(Array.from(e.target.files ?? []))} />
             </div>
           </div>
 
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-secondary" disabled={!jsonFile || importBusy !== null} onClick={() => void handleValidate()}>
-              <FileJson size={14} /> {importBusy === 'validate' ? 'Validating...' : 'Validate JSON'}
+            <button type="button" className="btn btn-secondary" disabled={!projectFile || importBusy !== null} onClick={() => void handleValidate()}>
+              <FileJson size={14} /> {importBusy === 'validate' ? 'Validating...' : 'Validate Document'}
             </button>
-            <button type="button" className="btn btn-primary" disabled={!jsonFile || importBusy !== null} onClick={() => void handleImport()}>
+            <button type="button" className="btn btn-primary" disabled={!projectFile || importBusy !== null} onClick={() => void handleImport()}>
               <Upload size={14} /> {importBusy === 'import' ? 'Importing...' : 'Import as Draft'}
             </button>
           </div>
@@ -544,6 +709,10 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
         </section>
       ) : null}
 
+      {subTab === 'prompt' ? (
+        <ProjectConversionPromptAdmin onNotify={onNotify} />
+      ) : null}
+
       {/* Revision History & Package Modal */}
       <Modal open={Boolean(revProject)} title={revProject ? `Revisions — ${revProject.title}` : 'Revisions'} onClose={() => setRevProject(null)}>
         {revLoading ? (
@@ -563,13 +732,23 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
                       <td>
                         <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
                           <label className="btn btn-secondary" style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', cursor: 'pointer' }}>
-                            {hasDotNet ? '✓ .NET ZIP' : '+ .NET ZIP'}
+                            {hasDotNet ? '✓ .NET ZIP' : '+ .NET ZIP (opt)'}
                             <input type="file" accept=".zip" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleUploadPackageToRev(r.id, f, 'dotnet'); e.target.value = ''; }} />
                           </label>
                           <label className="btn btn-secondary" style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', cursor: 'pointer' }}>
-                            {hasPython ? '✓ Python ZIP' : '+ Python ZIP'}
+                            {hasPython ? '✓ Python ZIP' : '+ Python ZIP (opt)'}
                             <input type="file" accept=".zip" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleUploadPackageToRev(r.id, f, 'python'); e.target.value = ''; }} />
                           </label>
+                          {r.hasSourceMarkdown ? (
+                            <a
+                              href={getSourceMarkdownDownloadUrl(r.id)}
+                              className="btn btn-secondary"
+                              style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}
+                              download
+                            >
+                              <Download size={12} /> Source .md
+                            </a>
+                          ) : null}
                         </div>
                       </td>
                       <td>{new Date(r.updatedAtUtc).toLocaleString()}</td>

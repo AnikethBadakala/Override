@@ -1715,6 +1715,7 @@ app.MapLearningEndpoints();
 app.MapKnowledgeLibraryEndpoints();
 app.MapContentLifecycleEndpoints();
 app.MapProjectEndpoints();
+app.MapProjectConversionPromptEndpoints();
 app.MapSearchEndpoints();
 app.MapAnalyticsEndpoints();
 app.MapUserDataManagementEndpoints();

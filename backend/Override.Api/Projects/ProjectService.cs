@@ -245,6 +245,40 @@ public static class ProjectService
         return new ResourceValidationResult(true, safeName, contentType, checksum, 1, null);
     }
 
+    public static async Task<ProjectValidationResult> ValidateProjectUploadAsync(
+        OverrideDbContext dbContext,
+        byte[] fileBytes,
+        string? fileName,
+        string? targetProjectId,
+        CancellationToken cancellationToken)
+    {
+        if (ProjectMarkdownParser.IsMarkdownFileName(fileName))
+        {
+            var mdResult = ProjectMarkdownParser.Parse(fileBytes);
+            if (!mdResult.IsValid || mdResult.CanonicalJson is null)
+            {
+                return new ProjectValidationResult(
+                    Valid: false,
+                    Errors: mdResult.Errors.Select(e => e.ToString()).ToList(),
+                    Warnings: mdResult.Warnings.ToList(),
+                    DuplicateWarnings: [],
+                    Summary: null,
+                    CanonicalJson: null);
+            }
+
+            var jsonBytes = Encoding.UTF8.GetBytes(mdResult.CanonicalJson);
+            var jsonResult = await ValidateProjectJsonAsync(dbContext, jsonBytes, targetProjectId, cancellationToken);
+            if (mdResult.Warnings.Count > 0)
+            {
+                var combinedWarnings = mdResult.Warnings.Concat(jsonResult.Warnings).ToList();
+                return jsonResult with { Warnings = combinedWarnings };
+            }
+            return jsonResult;
+        }
+
+        return await ValidateProjectJsonAsync(dbContext, fileBytes, targetProjectId, cancellationToken);
+    }
+
     public static async Task<ProjectValidationResult> ValidateProjectJsonAsync(
         OverrideDbContext dbContext,
         byte[] jsonBytes,
@@ -662,7 +696,7 @@ public static class ProjectService
                 if (tx is not null) await tx.CommitAsync(cancellationToken);
 
                 return new ProjectImportOutcome("Succeeded", projectId, revision.Id, 1, project.Title,
-                    [], validation.Warnings, $"Created project '{project.Title}' (Draft Rev 1). Upload .NET and Python source ZIPs before publishing.");
+                    [], validation.Warnings, $"Created project '{project.Title}' (Draft Rev 1). Source code ZIPs are optional; you can publish when ready.");
             }
             catch
             {

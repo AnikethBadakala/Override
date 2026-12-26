@@ -104,10 +104,10 @@ public static class ProjectEndpoints
             var completedTaskIdsByProjLang = (await dbContext.UserProjectTaskProgress
                 .AsNoTracking()
                 .Where(t => t.UserId == userId.Value && projectIds.Contains(t.ProjectId) && t.IsCompleted)
-                .Select(t => new { t.ProjectId, t.Language, t.TaskId })
+                .Select(t => new { t.ProjectId, t.Language, t.MilestoneId, t.TaskId })
                 .ToListAsync(cancellationToken))
                 .GroupBy(t => (t.ProjectId, t.Language))
-                .ToDictionary(g => g.Key, g => g.Select(x => x.TaskId).ToHashSet(StringComparer.Ordinal));
+                .ToDictionary(g => g.Key, g => g.Select(x => $"{x.MilestoneId}::{x.TaskId}").ToHashSet(StringComparer.Ordinal));
 
             var bookmarkSet = (await dbContext.ProjectBookmarks
                 .AsNoTracking()
@@ -129,7 +129,7 @@ public static class ProjectEndpoints
                     completedTaskIdsByProjLang.TryGetValue((x.Project.Id, selectedLang), out var doneSet);
                     var doneRequired = doneSet is null
                         ? 0
-                        : taskIndex.RequiredTasks.Count(t => doneSet.Contains(t.TaskId));
+                        : taskIndex.RequiredTasks.Count(t => doneSet.Contains($"{t.MilestoneId}::{t.TaskId}"));
                     progressPct = taskIndex.RequiredTasks.Count > 0
                         ? (int)Math.Round(100.0 * doneRequired / taskIndex.RequiredTasks.Count)
                         : 0;
@@ -199,7 +199,7 @@ public static class ProjectEndpoints
                 var isUnavailable = x.Project.IsContentDeleted || x.Project.IsArchived || rev is null;
                 var doneForLang = taskRows
                     .Where(t => t.ProjectId == x.Project.Id && string.Equals(t.Language, x.Enrollment.SelectedLanguage, StringComparison.OrdinalIgnoreCase))
-                    .Select(t => t.TaskId)
+                    .Select(t => $"{t.MilestoneId}::{t.TaskId}")
                     .ToHashSet(StringComparer.Ordinal);
 
                 var requiredCount = 0;
@@ -208,7 +208,7 @@ public static class ProjectEndpoints
                 {
                     var idx = ProjectService.ExtractTasksForLanguage(rev.DocumentJson, x.Enrollment.SelectedLanguage);
                     requiredCount = idx.RequiredTasks.Count;
-                    completedRequiredCount = idx.RequiredTasks.Count(t => doneForLang.Contains(t.TaskId));
+                    completedRequiredCount = idx.RequiredTasks.Count(t => doneForLang.Contains($"{t.MilestoneId}::{t.TaskId}"));
                 }
                 else
                 {
@@ -367,7 +367,7 @@ public static class ProjectEndpoints
 
             var packages = await dbContext.ProjectPackages
                 .AsNoTracking()
-                .Where(pk => pk.ProjectRevisionId == revision.Id)
+                .Where(pk => pk.ProjectRevisionId == revision.Id && pk.PackageKind != ProjectPackageKinds.SourceMarkdown)
                 .OrderBy(pk => pk.PackageKind)
                 .ThenBy(pk => pk.Language)
                 .ThenBy(pk => pk.FileName)
@@ -395,8 +395,21 @@ public static class ProjectEndpoints
                 .AsNoTracking()
                 .AnyAsync(b => b.UserId == userId.Value && b.ProjectId == projectId, cancellationToken);
 
-            var dotnetDone = completedTasks.Where(t => t.Language == ProjectLanguages.DotNet).Select(t => t.TaskId).ToArray();
-            var pythonDone = completedTasks.Where(t => t.Language == ProjectLanguages.Python).Select(t => t.TaskId).ToArray();
+            var dotnetIndex = ProjectService.ExtractTasksForLanguage(revision.DocumentJson, ProjectLanguages.DotNet);
+            var pythonIndex = ProjectService.ExtractTasksForLanguage(revision.DocumentJson, ProjectLanguages.Python);
+            var dotnetValidKeys = dotnetIndex.AllTasks.Select(t => $"{t.MilestoneId}::{t.TaskId}").ToHashSet(StringComparer.Ordinal);
+            var pythonValidKeys = pythonIndex.AllTasks.Select(t => $"{t.MilestoneId}::{t.TaskId}").ToHashSet(StringComparer.Ordinal);
+
+            var dotnetDone = completedTasks
+                .Where(t => t.Language == ProjectLanguages.DotNet && dotnetValidKeys.Contains($"{t.MilestoneId}::{t.TaskId}"))
+                .Select(t => t.TaskId)
+                .ToArray();
+            var pythonDone = completedTasks
+                .Where(t => t.Language == ProjectLanguages.Python && pythonValidKeys.Contains($"{t.MilestoneId}::{t.TaskId}"))
+                .Select(t => t.TaskId)
+                .ToArray();
+            var historicalDotnet = completedTasks.Count(t => t.Language == ProjectLanguages.DotNet && !dotnetValidKeys.Contains($"{t.MilestoneId}::{t.TaskId}"));
+            var historicalPython = completedTasks.Count(t => t.Language == ProjectLanguages.Python && !pythonValidKeys.Contains($"{t.MilestoneId}::{t.TaskId}"));
 
             using var doc = JsonDocument.Parse(revision.DocumentJson);
             return Results.Ok(new
@@ -427,6 +440,11 @@ public static class ProjectEndpoints
                 {
                     dotnet = dotnetDone,
                     python = pythonDone
+                },
+                historicalArchivedTaskCounts = new
+                {
+                    dotnet = historicalDotnet,
+                    python = historicalPython
                 },
                 packages,
                 document = doc.RootElement.Clone()
@@ -606,15 +624,16 @@ public static class ProjectEndpoints
 
             await dbContext.SaveChangesAsync(cancellationToken);
 
-            // Recompute required completion percentage for this language
-            var doneIds = (await dbContext.UserProjectTaskProgress
+            // Recompute required completion percentage for this language (matching exact MilestoneId + TaskId)
+            var doneKeys = (await dbContext.UserProjectTaskProgress
                 .AsNoTracking()
                 .Where(t => t.UserId == userId.Value && t.ProjectId == projectId && t.Language == language && t.IsCompleted)
-                .Select(t => t.TaskId)
+                .Select(t => new { t.MilestoneId, t.TaskId })
                 .ToListAsync(cancellationToken))
+                .Select(t => $"{t.MilestoneId}::{t.TaskId}")
                 .ToHashSet(StringComparer.Ordinal);
 
-            var doneRequired = taskIndex.RequiredTasks.Count(t => doneIds.Contains(t.TaskId));
+            var doneRequired = taskIndex.RequiredTasks.Count(t => doneKeys.Contains($"{t.MilestoneId}::{t.TaskId}"));
             var pct = taskIndex.RequiredTasks.Count > 0
                 ? (int)Math.Round(100.0 * doneRequired / taskIndex.RequiredTasks.Count)
                 : 0;
@@ -659,7 +678,7 @@ public static class ProjectEndpoints
                 return Results.NotFound();
             }
 
-            if (!isAdmin && (pkg.Project.IsArchived || !pkg.ProjectRevision.IsActivePublished || pkg.ProjectRevision.Status != ProjectStatuses.Published))
+            if (!isAdmin && (pkg.PackageKind == ProjectPackageKinds.SourceMarkdown || pkg.Project.IsArchived || !pkg.ProjectRevision.IsActivePublished || pkg.ProjectRevision.Status != ProjectStatuses.Published))
             {
                 return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "This package is not available for download.");
             }
@@ -897,22 +916,52 @@ public static class ProjectEndpoints
 
             var pkgLookup = pkgs.GroupBy(p => p.ProjectRevisionId).ToDictionary(g => g.Key, g => g.ToList());
 
-            return Results.Ok(revs.Select(r => new
+            return Results.Ok(revs.Select(r =>
             {
-                id = r.Id,
-                projectId = r.ProjectId,
-                revision = r.Revision,
-                title = r.Title,
-                schemaVersion = r.SchemaVersion,
-                status = r.Status,
-                isActivePublished = r.IsActivePublished,
-                publishedAtUtc = r.PublishedAtUtc,
-                createdAtUtc = r.CreatedAtUtc,
-                updatedAtUtc = r.UpdatedAtUtc,
-                packages = pkgLookup.GetValueOrDefault(r.Id, [])
+                var rPkgs = pkgLookup.GetValueOrDefault(r.Id, []);
+                var srcMd = rPkgs.FirstOrDefault(p => p.PackageKind == ProjectPackageKinds.SourceMarkdown);
+                return new
+                {
+                    id = r.Id,
+                    projectId = r.ProjectId,
+                    revision = r.Revision,
+                    title = r.Title,
+                    schemaVersion = r.SchemaVersion,
+                    status = r.Status,
+                    isActivePublished = r.IsActivePublished,
+                    publishedAtUtc = r.PublishedAtUtc,
+                    createdAtUtc = r.CreatedAtUtc,
+                    updatedAtUtc = r.UpdatedAtUtc,
+                    hasSourceMarkdown = srcMd is not null,
+                    sourceMarkdownFileName = srcMd?.FileName,
+                    packages = rPkgs.Where(p => p.PackageKind != ProjectPackageKinds.SourceMarkdown).ToList()
+                };
             }));
         }).RequireAuthorization(AuthPolicies.AdminOnly)
           .WithName("AdminListProjectRevisions");
+
+        app.MapGet("/api/admin/projects/revisions/{revisionId:guid}/source-markdown", async (
+            Guid revisionId,
+            HttpContext httpContext,
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var pkg = await dbContext.ProjectPackages
+                .AsNoTracking()
+                .FirstOrDefaultAsync(p => p.ProjectRevisionId == revisionId && p.PackageKind == ProjectPackageKinds.SourceMarkdown, cancellationToken);
+            if (pkg is null) return Results.NotFound();
+
+            var blob = await dbContext.ProjectPackageBlobs
+                .AsNoTracking()
+                .FirstOrDefaultAsync(b => b.PackageId == pkg.Id, cancellationToken);
+            if (blob is null) return Results.NotFound();
+
+            httpContext.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            httpContext.Response.Headers["X-Package-SHA256"] = pkg.Sha256Checksum;
+            var safeFileName = ProjectService.SanitizeFileName(pkg.FileName, "project-source.md");
+            return Results.File(blob.ContentBytes, "text/markdown", safeFileName);
+        }).RequireAuthorization(AuthPolicies.AdminOnly)
+          .WithName("AdminDownloadProjectSourceMarkdown");
 
         app.MapGet("/api/admin/projects/revisions/{revisionId:guid}", async (
             Guid revisionId,
@@ -948,23 +997,25 @@ public static class ProjectEndpoints
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Expected multipart/form-data upload.");
             }
             var form = await request.ReadFormAsync(cancellationToken);
-            var jsonFile = form.Files.GetFile("projectJson") ?? form.Files.FirstOrDefault();
+            var projectFile = form.Files.GetFile("projectFile") ?? form.Files.GetFile("projectJson") ?? form.Files.FirstOrDefault();
             var targetProjectId = form["targetProjectId"].FirstOrDefault();
             if (string.IsNullOrWhiteSpace(targetProjectId)) targetProjectId = null;
 
-            if (jsonFile is null || jsonFile.Length == 0)
+            if (projectFile is null || projectFile.Length == 0)
             {
-                return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Project JSON file is required.");
+                return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Project JSON or tagged Markdown file is required.");
             }
 
-            await using var stream = jsonFile.OpenReadStream();
+            await using var stream = projectFile.OpenReadStream();
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms, cancellationToken);
 
-            var res = await ProjectService.ValidateProjectJsonAsync(dbContext, ms.ToArray(), targetProjectId, cancellationToken);
+            var res = await ProjectService.ValidateProjectUploadAsync(dbContext, ms.ToArray(), projectFile.FileName, targetProjectId, cancellationToken);
+            var sourceFormat = ProjectMarkdownParser.IsMarkdownFileName(projectFile.FileName) ? "markdown" : "json";
             return Results.Ok(new
             {
                 valid = res.Valid,
+                sourceFormat,
                 errors = res.Errors,
                 warnings = res.Warnings,
                 duplicateWarnings = res.DuplicateWarnings,
@@ -989,23 +1040,50 @@ public static class ProjectEndpoints
             var form = await request.ReadFormAsync(cancellationToken);
             var categoryId = form["categoryId"].FirstOrDefault()?.Trim() ?? string.Empty;
             var confirmDuplicate = string.Equals(form["confirmDuplicate"].FirstOrDefault(), "true", StringComparison.OrdinalIgnoreCase);
-            var jsonFile = form.Files.GetFile("projectJson");
+            var projectFile = form.Files.GetFile("projectFile") ?? form.Files.GetFile("projectJson");
             var dotnetZip = form.Files.GetFile("dotnetZip");
             var pythonZip = form.Files.GetFile("pythonZip");
+            var resourceFiles = form.Files.GetFiles("resources");
 
             if (string.IsNullOrWhiteSpace(categoryId))
             {
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Project category is required.");
             }
-            if (jsonFile is null || jsonFile.Length == 0)
+            if (projectFile is null || projectFile.Length == 0)
             {
-                return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Project JSON file is required.");
+                return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Project JSON or tagged Markdown file is required.");
             }
 
-            var jsonBytes = await ReadFormFileBytesAsync(jsonFile, cancellationToken);
+            var rawBytes = await ReadFormFileBytesAsync(projectFile, cancellationToken);
+            var isMarkdown = ProjectMarkdownParser.IsMarkdownFileName(projectFile.FileName);
+            byte[] jsonBytes;
+            if (isMarkdown)
+            {
+                var parsed = ProjectMarkdownParser.Parse(rawBytes);
+                if (!parsed.IsValid || parsed.CanonicalJson is null)
+                {
+                    return Results.Json(new
+                    {
+                        status = "Failed",
+                        projectId = (string?)null,
+                        revisionId = (Guid?)null,
+                        revision = (int?)null,
+                        title = parsed.Title,
+                        errors = parsed.Errors.Select(e => e.ToString()).ToArray(),
+                        warnings = parsed.Warnings,
+                        message = "Tagged Markdown validation failed."
+                    }, statusCode: StatusCodes.Status400BadRequest);
+                }
+                jsonBytes = System.Text.Encoding.UTF8.GetBytes(parsed.CanonicalJson);
+            }
+            else
+            {
+                jsonBytes = rawBytes;
+            }
+
             var adminUserId = httpContext.User.GetUserId();
             var outcome = await ProjectService.ImportNewProjectAsync(
-                dbContext, jsonBytes, jsonFile.FileName, categoryId, confirmDuplicate, adminUserId, cancellationToken);
+                dbContext, jsonBytes, projectFile.FileName, categoryId, confirmDuplicate, adminUserId, cancellationToken);
 
             if (outcome.Status != "Succeeded" || outcome.RevisionId is null || outcome.ProjectId is null)
             {
@@ -1016,6 +1094,10 @@ public static class ProjectEndpoints
             }
 
             var packageErrors = new List<string>();
+            if (isMarkdown)
+            {
+                await StoreSourceMarkdownAsync(dbContext, outcome.ProjectId, outcome.RevisionId.Value, rawBytes, projectFile.FileName, adminUserId, cancellationToken);
+            }
             if (dotnetZip is not null && dotnetZip.Length > 0)
             {
                 var err = await AttachPackageAsync(dbContext, outcome.ProjectId, outcome.RevisionId.Value, dotnetZip,
@@ -1028,12 +1110,18 @@ public static class ProjectEndpoints
                     ProjectPackageKinds.Source, ProjectLanguages.Python, "python-source", adminUserId, cancellationToken);
                 if (err is not null) packageErrors.Add($"pythonZip: {err}");
             }
+            foreach (var rf in resourceFiles.Where(f => f.Length > 0))
+            {
+                var err = await AttachPackageAsync(dbContext, outcome.ProjectId, outcome.RevisionId.Value, rf,
+                    ProjectPackageKinds.Resource, null, ProjectService.ToSlug(Path.GetFileNameWithoutExtension(rf.FileName)), adminUserId, cancellationToken);
+                if (err is not null) packageErrors.Add($"{rf.FileName}: {err}");
+            }
 
             if (adminUserId.HasValue)
             {
                 ContentLifecycleEndpoints.AddAuditLog(dbContext, adminUserId.Value, "ImportNewProject", "Project",
                     outcome.ProjectId, outcome.Title, outcome.Revision, "Succeeded", null,
-                    new { packageErrors });
+                    new { sourceFormat = isMarkdown ? "markdown" : "json", packageErrors });
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
 
@@ -1044,6 +1132,7 @@ public static class ProjectEndpoints
                 outcome.RevisionId,
                 outcome.Revision,
                 outcome.Title,
+                sourceFormat = isMarkdown ? "markdown" : "json",
                 errors = packageErrors,
                 outcome.Warnings,
                 outcome.Message
@@ -1065,16 +1154,43 @@ public static class ProjectEndpoints
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Expected multipart/form-data upload.");
             }
             var form = await request.ReadFormAsync(cancellationToken);
-            var jsonFile = form.Files.GetFile("projectJson");
+            var projectFile = form.Files.GetFile("projectFile") ?? form.Files.GetFile("projectJson");
             var dotnetZip = form.Files.GetFile("dotnetZip");
             var pythonZip = form.Files.GetFile("pythonZip");
+            var resourceFiles = form.Files.GetFiles("resources");
 
-            if (jsonFile is null || jsonFile.Length == 0)
+            if (projectFile is null || projectFile.Length == 0)
             {
-                return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Replacement project JSON file is required.");
+                return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Replacement project JSON or tagged Markdown file is required.");
             }
 
-            var jsonBytes = await ReadFormFileBytesAsync(jsonFile, cancellationToken);
+            var rawBytes = await ReadFormFileBytesAsync(projectFile, cancellationToken);
+            var isMarkdown = ProjectMarkdownParser.IsMarkdownFileName(projectFile.FileName);
+            byte[] jsonBytes;
+            if (isMarkdown)
+            {
+                var parsed = ProjectMarkdownParser.Parse(rawBytes);
+                if (!parsed.IsValid || parsed.CanonicalJson is null)
+                {
+                    return Results.Json(new
+                    {
+                        status = "Failed",
+                        projectId = id,
+                        revisionId = (Guid?)null,
+                        revision = (int?)null,
+                        title = parsed.Title,
+                        errors = parsed.Errors.Select(e => e.ToString()).ToArray(),
+                        warnings = parsed.Warnings,
+                        message = "Tagged Markdown validation failed."
+                    }, statusCode: StatusCodes.Status400BadRequest);
+                }
+                jsonBytes = System.Text.Encoding.UTF8.GetBytes(parsed.CanonicalJson);
+            }
+            else
+            {
+                jsonBytes = rawBytes;
+            }
+
             var outcome = await ProjectService.ImportProjectRevisionAsync(dbContext, jsonBytes, id, cancellationToken);
             if (outcome.Status != "Succeeded" || outcome.RevisionId is null)
             {
@@ -1084,6 +1200,10 @@ public static class ProjectEndpoints
 
             var adminUserId = httpContext.User.GetUserId();
             var packageErrors = new List<string>();
+            if (isMarkdown)
+            {
+                await StoreSourceMarkdownAsync(dbContext, id, outcome.RevisionId.Value, rawBytes, projectFile.FileName, adminUserId, cancellationToken);
+            }
             if (dotnetZip is not null && dotnetZip.Length > 0)
             {
                 var err = await AttachPackageAsync(dbContext, id, outcome.RevisionId.Value, dotnetZip,
@@ -1096,11 +1216,18 @@ public static class ProjectEndpoints
                     ProjectPackageKinds.Source, ProjectLanguages.Python, "python-source", adminUserId, cancellationToken);
                 if (err is not null) packageErrors.Add($"pythonZip: {err}");
             }
+            foreach (var rf in resourceFiles.Where(f => f.Length > 0))
+            {
+                var err = await AttachPackageAsync(dbContext, id, outcome.RevisionId.Value, rf,
+                    ProjectPackageKinds.Resource, null, ProjectService.ToSlug(Path.GetFileNameWithoutExtension(rf.FileName)), adminUserId, cancellationToken);
+                if (err is not null) packageErrors.Add($"{rf.FileName}: {err}");
+            }
 
             if (adminUserId.HasValue)
             {
                 ContentLifecycleEndpoints.AddAuditLog(dbContext, adminUserId.Value, "ImportProjectRevision", "Project",
-                    id, outcome.Title, outcome.Revision, "Succeeded", null, new { packageErrors });
+                    id, outcome.Title, outcome.Revision, "Succeeded", null,
+                    new { sourceFormat = isMarkdown ? "markdown" : "json", packageErrors });
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
 
@@ -1111,6 +1238,7 @@ public static class ProjectEndpoints
                 outcome.RevisionId,
                 outcome.Revision,
                 outcome.Title,
+                sourceFormat = isMarkdown ? "markdown" : "json",
                 errors = packageErrors,
                 outcome.Warnings,
                 outcome.Message
@@ -1184,18 +1312,7 @@ public static class ProjectEndpoints
                 .FirstOrDefaultAsync(r => r.Id == revisionId, cancellationToken);
             if (rev is null) return Results.NotFound();
 
-            var sourceLangs = await dbContext.ProjectPackages.AsNoTracking()
-                .Where(pk => pk.ProjectRevisionId == revisionId && pk.PackageKind == ProjectPackageKinds.Source)
-                .Select(pk => pk.Language)
-                .ToListAsync(cancellationToken);
-
-            if (!sourceLangs.Contains(ProjectLanguages.DotNet, StringComparer.OrdinalIgnoreCase) ||
-                !sourceLangs.Contains(ProjectLanguages.Python, StringComparer.OrdinalIgnoreCase))
-            {
-                return Results.Problem(
-                    statusCode: StatusCodes.Status409Conflict,
-                    title: "Both .NET and Python source code ZIP packages must be attached before publishing this project.");
-            }
+            // Source code ZIP packages are optional: allow guide-only, single-language ZIP, or both ZIPs.
 
             var isRelational = dbContext.Database.IsRelational();
             await using var tx = isRelational ? await dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
@@ -1543,6 +1660,49 @@ public static class ProjectEndpoints
         using var ms = new MemoryStream();
         await stream.CopyToAsync(ms, cancellationToken);
         return ms.ToArray();
+    }
+
+    private static async Task StoreSourceMarkdownAsync(
+        OverrideDbContext dbContext,
+        string projectId,
+        Guid revisionId,
+        byte[] bytes,
+        string fileName,
+        Guid? uploadedByUserId,
+        CancellationToken cancellationToken)
+    {
+        var safeName = ProjectService.SanitizeFileName(fileName, "project-source.md");
+        var checksum = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+        var existing = await dbContext.ProjectPackages
+            .Where(p => p.ProjectRevisionId == revisionId && p.PackageKind == ProjectPackageKinds.SourceMarkdown)
+            .ToListAsync(cancellationToken);
+        if (existing.Count > 0) dbContext.ProjectPackages.RemoveRange(existing);
+
+        var now = DateTimeOffset.UtcNow;
+        var pkgId = Guid.NewGuid();
+        dbContext.ProjectPackages.Add(new ProjectPackage
+        {
+            Id = pkgId,
+            ProjectId = projectId,
+            ProjectRevisionId = revisionId,
+            PackageKind = ProjectPackageKinds.SourceMarkdown,
+            Language = null,
+            ResourceKey = "source-markdown",
+            FileName = safeName,
+            ContentType = "text/markdown",
+            SizeBytes = bytes.Length,
+            Sha256Checksum = checksum,
+            EntryCount = 1,
+            UploadedByUserId = uploadedByUserId,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        });
+        dbContext.ProjectPackageBlobs.Add(new ProjectPackageBlob
+        {
+            PackageId = pkgId,
+            ContentBytes = bytes
+        });
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private static async Task<string?> AttachPackageAsync(

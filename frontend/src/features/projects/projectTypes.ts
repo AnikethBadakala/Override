@@ -182,6 +182,10 @@ export interface ProjectDetailResponse {
     dotnet: string[];
     python: string[];
   };
+  historicalArchivedTaskCounts?: {
+    dotnet: number;
+    python: number;
+  };
   packages: ProjectPackageItem[];
   document: ProjectDocument;
 }
@@ -246,7 +250,42 @@ export interface AdminProjectRevisionItem {
   publishedAtUtc: string | null;
   createdAtUtc: string;
   updatedAtUtc: string;
+  hasSourceMarkdown?: boolean;
+  sourceMarkdownFileName?: string | null;
   packages: ProjectPackageItem[];
+}
+
+export interface PublishedProjectConversionPrompt {
+  category: string;
+  name: string;
+  description: string | null;
+  revisionNumber: number;
+  templateContent: string;
+  publishedAtUtc: string;
+  placeholders: string[];
+}
+
+export interface AdminProjectConversionPromptDetail {
+  id: string;
+  category: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  activeRevisionId: string | null;
+  activeRevisionNumber: number | null;
+  updatedAtUtc: string;
+  requiredPlaceholders: string[];
+  revisions: Array<{
+    id: string;
+    revisionNumber: number;
+    status: string;
+    changeSummary: string | null;
+    templateContent: string;
+    isActivePublished: boolean;
+    publishedAtUtc: string | null;
+    createdAtUtc: string;
+    updatedAtUtc: string;
+  }>;
 }
 
 export interface ProjectAnalyticsResponse {

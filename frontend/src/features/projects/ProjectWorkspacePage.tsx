@@ -343,6 +343,24 @@ export function ProjectWorkspacePage() {
     return data.document.milestones.filter((m) => m.scope === 'common' || m.scope === selectedLang);
   }, [data, selectedLang]);
 
+  const phaseGroups = useMemo(() => {
+    const groups: Array<{ phase: string; items: Array<{ milestone: (typeof milestones)[number]; index: number }> }> = [];
+    const indexByPhase = new Map<string, number>();
+    milestones.forEach((m, index) => {
+      const phase = (m.phase ?? '').trim() || 'Project Milestones';
+      const existing = indexByPhase.get(phase);
+      if (existing === undefined) {
+        indexByPhase.set(phase, groups.length);
+        groups.push({ phase, items: [{ milestone: m, index }] });
+      } else {
+        groups[existing].items.push({ milestone: m, index });
+      }
+    });
+    return groups;
+  }, [milestones]);
+
+  const archivedHistoricalCount = data?.historicalArchivedTaskCounts?.[selectedLang] ?? 0;
+
   const progressStats = useMemo(() => {
     const requiredTasks = milestones.flatMap((m) =>
       m.tasks.filter((t) => (!t.scope || t.scope === 'common' || t.scope === selectedLang) && !t.optional),
@@ -448,6 +466,7 @@ export function ProjectWorkspacePage() {
         <span>
           <strong>Guide-Only Workspace:</strong> Complete all coding, testing, and deployment in your local environment.
           Check off tasks below as you finish them ({progressStats.done} / {progressStats.total} required tasks completed · {progressStats.pct}%).
+          {archivedHistoricalCount > 0 ? ` (${archivedHistoricalCount} archived completion record(s) from prior revisions are preserved separately.)` : ''}
         </span>
       </div>
 
@@ -490,41 +509,75 @@ export function ProjectWorkspacePage() {
         </section>
       ) : null}
 
-      {/* Main Milestone Workspace */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 280px) 1fr', gap: '1rem', alignItems: 'start' }}>
-        <aside className="card-surface" style={{ padding: '0.9rem', borderRadius: 'var(--radius-md)' }}>
-          <div style={{ marginBottom: '0.75rem' }}>
+      {/* Main Milestone Workspace — Dynamic Phases & Independent Scrolling */}
+      <div className="project-workspace-grid">
+        <aside className="card-surface project-nav-panel" aria-label="Project navigation">
+          <div className="project-nav-header">
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '0.3rem' }}>
               <strong>Progress ({LANG_LABELS[selectedLang]})</strong>
               <span>{progressStats.pct}%</span>
             </div>
             <ProgressBar value={progressStats.pct} />
           </div>
-          <nav style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }} aria-label="Project milestones">
-            {milestones.map((m, idx) => {
-              const req = m.tasks.filter((t) => !t.optional);
-              const done = req.filter((t) => completedTaskIds.has(t.id)).length;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setActiveMilestoneIdx(idx)}
-                  className={`btn ${idx === activeMilestoneIdx ? 'btn-primary' : 'btn-ghost'}`}
-                  style={{ justifyContent: 'space-between', textAlign: 'left', padding: '0.5rem 0.65rem', fontSize: '0.84rem' }}
-                >
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {idx + 1}. {m.title}
-                  </span>
-                  <span style={{ fontSize: '0.74rem', opacity: 0.85, flexShrink: 0, marginLeft: '0.4rem' }}>
-                    {done}/{req.length}
-                  </span>
-                </button>
-              );
-            })}
+          <nav className="project-nav-list" aria-label="Project phases, milestones, and tasks">
+            {phaseGroups.map((group) => (
+              <div key={group.phase} className="project-nav-phase">
+                <div className="project-nav-phase-label">{group.phase}</div>
+                {group.items.map(({ milestone: m, index: idx }) => {
+                  const visibleTasks = m.tasks.filter((t) => !t.scope || t.scope === 'common' || t.scope === selectedLang);
+                  const req = visibleTasks.filter((t) => !t.optional);
+                  const done = req.filter((t) => completedTaskIds.has(t.id)).length;
+                  const isActive = idx === activeMilestoneIdx;
+                  return (
+                    <div key={m.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.18rem', minWidth: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => setActiveMilestoneIdx(idx)}
+                        className={`btn project-nav-milestone-btn ${isActive ? 'btn-primary' : 'btn-ghost'}`}
+                        aria-current={isActive ? 'step' : undefined}
+                      >
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          {idx + 1}. {m.title}
+                        </span>
+                        <span style={{ fontSize: '0.72rem', opacity: 0.85, flexShrink: 0, marginTop: '0.08rem' }}>
+                          {done}/{req.length}
+                        </span>
+                      </button>
+                      {isActive && visibleTasks.length > 0 ? (
+                        <div className="project-nav-tasks">
+                          {visibleTasks.map((task) => {
+                            const tDone = completedTaskIds.has(task.id);
+                            return (
+                              <button
+                                key={task.id}
+                                type="button"
+                                className={`project-nav-task-link ${tDone ? 'done' : ''}`}
+                                onClick={() => {
+                                  const el = document.getElementById(`ptask-${task.id}`);
+                                  el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                }}
+                              >
+                                <span style={{ flexShrink: 0, marginTop: '0.1rem' }}>
+                                  {tDone ? <CheckCircle2 size={12} /> : '•'}
+                                </span>
+                                <span style={{ flex: 1, minWidth: 0 }}>
+                                  {task.title}
+                                  {task.optional ? ' (Optional)' : ''}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
         </aside>
 
-        <article className="card-surface" style={{ padding: '1.25rem', borderRadius: 'var(--radius-md)' }}>
+        <article className="card-surface project-content-panel">
           {activeMilestone ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
@@ -563,6 +616,7 @@ export function ProjectWorkspacePage() {
                   return (
                     <section
                       key={task.id}
+                      id={`ptask-${task.id}`}
                       className="card-surface"
                       style={{
                         padding: '1rem',
@@ -571,6 +625,7 @@ export function ProjectWorkspacePage() {
                         display: 'flex',
                         flexDirection: 'column',
                         gap: '0.75rem',
+                        scrollMarginTop: '1rem',
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', flexWrap: 'wrap' }}>

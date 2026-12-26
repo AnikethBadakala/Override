@@ -4,11 +4,14 @@ This directory defines the actual implemented contract for OVERRIDE's **AI Proje
 
 ## Files in this directory
 
-- `project.schema.json` — JSON Schema (Draft 2020-12) for project packages.
-- `sample-project.json` — Minimal structurally complete sample containing both `dotnet` and `python` implementations.
+- `project.schema.json` — JSON Schema (Draft 2020-12) for canonical project packages.
+- `sample-project.json` — Minimal structurally complete JSON sample containing both `dotnet` and `python` implementations.
+- `tagged-markdown-format.md` — Tagged Markdown (`formatVersion: "1.0"`) authoring and validation specification.
+- `sample-project.md` — Complete valid Tagged Markdown sample validated by automated tests.
+- `project-conversion-prompt.md` — Administrator-managed external AI conversion prompt template documentation.
 - `import-guide.md` — Admin import, update, revision, and publishing workflow.
 - `supported-content-blocks.md` — Safe content block types supported by the renderer.
-- `source-package-guide.md` — ZIP security validation, checksums, persistence, and download behavior.
+- `source-package-guide.md` — Optional source ZIP security validation, checksums, persistence, and download behavior.
 - `project-validation-rules.md` — Exact backend validation rules enforced by `ProjectService`.
 
 ## Core Principles

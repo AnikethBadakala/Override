@@ -10,6 +10,7 @@ import {
 import type { ProjectCardItem, ProjectCategoryItem } from './projectTypes';
 import { ProgressBar } from '../../components/DashboardWidgets';
 import { EmptyState, ErrorState, LoadingState, Toast } from '../../components/SharedUI';
+import { ProjectConversionPromptModal } from './ProjectConversionPromptModal';
 
 const DIFF_LABELS: Record<string, string> = {
   beginner: 'Beginner',
@@ -33,6 +34,7 @@ export function ProjectLabPage() {
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [difficulty, setDifficulty] = useState('');
+  const [promptOpen, setPromptOpen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -110,9 +112,14 @@ export function ProjectLabPage() {
             No cloud execution or paid APIs required.
           </p>
         </div>
-        <span className="badge badge-lavender">
-          <Sparkles size={13} /> Guide-Only · Local Development
-        </span>
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-secondary" onClick={() => setPromptOpen(true)}>
+            <Sparkles size={15} /> Convert Existing Project
+          </button>
+          <span className="badge badge-lavender">
+            Guide-Only · Local Development
+          </span>
+        </div>
       </header>
 
       <div className="bento-card filter-toolbar">
@@ -260,6 +267,13 @@ export function ProjectLabPage() {
           ))}
         </div>
       )}
+
+      <ProjectConversionPromptModal
+        open={promptOpen}
+        categories={categories}
+        onClose={() => setPromptOpen(false)}
+        onCopied={(msg) => setToastMsg(msg)}
+      />
 
       {toastMsg ? <Toast message={toastMsg} tone="info" onDismiss={() => setToastMsg(null)} /> : null}
     </div>

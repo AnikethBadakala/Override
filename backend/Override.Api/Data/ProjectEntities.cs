@@ -38,6 +38,7 @@ public static class ProjectPackageKinds
 {
     public const string Source = "source";
     public const string Resource = "resource";
+    public const string SourceMarkdown = "source_markdown";
 }
 
 // =========================================================

@@ -207,7 +207,10 @@
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  flex: 1;
+  min-height: 0;
   min-width: 0;
+  overflow: hidden;
 }
 
 .hierarchy-nav-controls {
@@ -217,6 +220,7 @@
   gap: 0.35rem;
   padding: 0 0.2rem;
   font-size: 0.76rem;
+  flex-shrink: 0;
 }
 
 .hierarchy-control-btn {
@@ -490,8 +494,13 @@
   gap: 0.65rem;
   max-height: calc(100vh - var(--topbar-height) - 3.5rem);
   max-height: calc(100dvh - var(--topbar-height) - 3.5rem);
+  min-height: 0;
   min-width: 0;
   overflow: hidden;
+}
+
+.section-nav-panel > *:not(.hierarchy-nav-wrap):not(.section-nav) {
+  flex-shrink: 0;
 }
 
 .section-nav-top {
@@ -502,6 +511,7 @@
   font-size: 0.8rem;
   font-weight: 700;
   color: var(--color-text-secondary);
+  flex-shrink: 0;
 }
 
 .section-nav-top-actions {
@@ -518,6 +528,8 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding-right: 0.25rem;
 }
 
@@ -1793,6 +1805,140 @@
   padding: 0 2px;
   border-radius: 3px;
   font-weight: 600;
+}
+
+/* =========================================================
+   AI Project Lab — Independent Navigation & Content Layout
+   ========================================================= */
+
+.project-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 310px) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+.project-nav-panel {
+  padding: 0.9rem;
+  border-radius: var(--radius-md);
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  max-height: calc(100vh - var(--topbar-height) - 3.5rem);
+  max-height: calc(100dvh - var(--topbar-height) - 3.5rem);
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.project-nav-header {
+  flex-shrink: 0;
+}
+
+.project-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 0.2rem;
+}
+
+.project-nav-phase {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  min-width: 0;
+}
+
+.project-nav-phase-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-muted);
+  padding: 0.25rem 0.45rem 0.1rem;
+}
+
+.project-nav-milestone-btn {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.45rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.65rem;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  min-width: 0;
+}
+
+.project-nav-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-left: 0.75rem;
+  padding-left: 0.55rem;
+  border-left: 1px solid var(--color-border);
+  min-width: 0;
+}
+
+.project-nav-task-link {
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 0.77rem;
+  line-height: 1.35;
+  text-align: left;
+  padding: 0.28rem 0.4rem;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  cursor: pointer;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  min-width: 0;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.project-nav-task-link:hover {
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+}
+
+.project-nav-task-link.done {
+  color: var(--color-success);
+}
+
+.project-content-panel {
+  padding: 1.25rem;
+  border-radius: var(--radius-md);
+  min-width: 0;
+  width: 100%;
+}
+
+@media (max-width: 1024px) {
+  .project-workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .project-nav-panel {
+    position: static;
+    max-height: 50vh;
+  }
 }
 
 @media (max-width: 640px) {
