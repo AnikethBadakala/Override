@@ -5,16 +5,21 @@ import rehypeSanitize from 'rehype-sanitize';
 import {
   AlertTriangle,
   Check,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   Copy,
   FileText,
+  Info,
   Lightbulb,
   MessageSquare,
   RotateCcw,
+  ShieldAlert,
   Wrench,
 } from 'lucide-react';
 import type {
+  CalloutBlockData,
+  ChecklistBlockData,
   CodeBlockData,
   ExerciseBlockData,
   FlashcardBlockData,
@@ -25,6 +30,7 @@ import type {
   MermaidBlockData,
   PdfBlockData,
   SimulationBlockData,
+  TableBlockData,
 } from '../types';
 import { CapPartitionSimulation } from './workspace/CapPartitionSimulation';
 import { buildHighlightTokens, highlightPlainText } from './search/HighlightedText';
@@ -88,15 +94,19 @@ function highlightLine(line: string, lineKey: number): ReactNode[] {
 function CodeBlock({
   language,
   code,
+  filename,
+  fileName,
   explanation,
   runInstructions,
   highlightTokens,
 }: CodeBlockData & { highlightTokens: string[] }) {
   const [copied, setCopied] = useState(false);
+  const safeCode = code ?? '';
+  const displayFileName = filename || fileName || null;
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(code);
+      await navigator.clipboard.writeText(safeCode);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -104,12 +114,15 @@ function CodeBlock({
     }
   };
 
-  const lines = code.split('\n');
+  const lines = safeCode.split('\n');
 
   return (
     <div className="code-block-card">
       <div className="code-block-header">
-        <span className="code-lang">{language}</span>
+        <div className="code-header-meta">
+          <span className="code-lang">{language || 'text'}</span>
+          {displayFileName ? <span className="code-filename">{displayFileName}</span> : null}
+        </div>
         <button
           type="button"
           className="code-copy-btn"
@@ -151,6 +164,9 @@ function ExerciseCard({
 }) {
   const [showHints, setShowHints] = useState(false);
   const [showSolution, setShowSolution] = useState(false);
+  const requirements = block.requirements ?? [];
+  const hints = block.hints ?? [];
+  const solution = block.solution ?? '';
 
   return (
     <div className="exercise-card">
@@ -160,16 +176,18 @@ function ExerciseCard({
         </span>
       </div>
       <p className="exercise-scenario">{highlightPlainText(block.scenario, highlightTokens)}</p>
-      <div className="exercise-reqs">
-        <strong>Requirements</strong>
-        <ul>
-          {block.requirements.map((req) => (
-            <li key={req}>{highlightPlainText(req, highlightTokens)}</li>
-          ))}
-        </ul>
-      </div>
+      {requirements.length > 0 ? (
+        <div className="exercise-reqs">
+          <strong>Requirements</strong>
+          <ul>
+            {requirements.map((req, idx) => (
+              <li key={`${idx}-${req}`}>{highlightPlainText(req, highlightTokens)}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <div className="exercise-toggles">
-        {block.hints.length > 0 ? (
+        {hints.length > 0 ? (
           <button
             type="button"
             className="btn btn-secondary"
@@ -178,33 +196,35 @@ function ExerciseCard({
           >
             {showHints ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             <Lightbulb size={14} />
-            {showHints ? 'Hide hints' : `Show hints (${block.hints.length})`}
+            {showHints ? 'Hide hints' : `Show hints (${hints.length})`}
           </button>
         ) : null}
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={() => setShowSolution((v) => !v)}
-          aria-expanded={showSolution}
-        >
-          {showSolution ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-          {showSolution ? 'Hide solution' : 'Reveal solution'}
-        </button>
+        {solution ? (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setShowSolution((v) => !v)}
+            aria-expanded={showSolution}
+          >
+            {showSolution ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+            {showSolution ? 'Hide solution' : 'Reveal solution'}
+          </button>
+        ) : null}
       </div>
-      {showHints ? (
+      {showHints && hints.length > 0 ? (
         <div className="exercise-drawer hints">
           <strong>Hints</strong>
           <ul>
-            {block.hints.map((hint) => (
-              <li key={hint}>{highlightPlainText(hint, highlightTokens)}</li>
+            {hints.map((hint, idx) => (
+              <li key={`${idx}-${hint}`}>{highlightPlainText(hint, highlightTokens)}</li>
             ))}
           </ul>
         </div>
       ) : null}
-      {showSolution ? (
+      {showSolution && solution ? (
         <div className="exercise-drawer solution">
           <strong>Solution</strong>
-          <p>{highlightPlainText(block.solution, highlightTokens)}</p>
+          <p>{highlightPlainText(solution, highlightTokens)}</p>
         </div>
       ) : null}
     </div>
@@ -273,11 +293,135 @@ function InterviewCard({
   );
 }
 
+function CalloutCard({
+  block,
+  highlightTokens,
+  markdownComponents,
+}: {
+  block: CalloutBlockData;
+  highlightTokens: string[];
+  markdownComponents?: Record<string, (props: { children?: ReactNode }) => ReactNode>;
+}) {
+  const title = block.title?.trim() ?? '';
+  const body = block.text ?? block.content ?? block.markdown ?? '';
+  const normalizedTone = (block.tone ?? 'info').toLowerCase();
+
+  // Compatibility with KnowledgeMarkdownParser V3.0 output for existing imported docs:
+  // @interview and @flashcard are stored as callout blocks with semantic title prefixes.
+  if (title.startsWith('Interview Question:')) {
+    const question = title.slice('Interview Question:'.length).trim() || 'Interview Question';
+    return (
+      <InterviewCard
+        block={{ id: block.id, type: 'interview', question, answer: body }}
+        highlightTokens={highlightTokens}
+      />
+    );
+  }
+  if (title.startsWith('Flashcard:')) {
+    const front = title.slice('Flashcard:'.length).trim() || 'Flashcard Prompt';
+    return (
+      <Flashcard
+        block={{ id: block.id, type: 'flashcard', front, back: body }}
+        highlightTokens={highlightTokens}
+      />
+    );
+  }
+
+  const isExerciseCallout = title.startsWith('Practical Exercise:');
+  const tone = isExerciseCallout
+    ? 'tip'
+    : normalizedTone === 'warning' || normalizedTone === 'tip' || normalizedTone === 'danger'
+      ? normalizedTone
+      : 'info';
+
+  const ToneIcon = isExerciseCallout
+    ? Wrench
+    : tone === 'warning'
+      ? AlertTriangle
+      : tone === 'tip'
+        ? Lightbulb
+        : tone === 'danger'
+          ? ShieldAlert
+          : Info;
+
+  const displayTitle = isExerciseCallout
+    ? title.slice('Practical Exercise:'.length).trim() || 'Practical Exercise'
+    : title || (block.type === 'note' ? 'Note' : 'Callout');
+
+  return (
+    <aside className={`callout-card callout-${tone}`} aria-label={displayTitle}>
+      <div className="callout-header">
+        <ToneIcon size={16} className="callout-icon" aria-hidden="true" />
+        <strong className="callout-title">
+          {highlightPlainText(displayTitle, highlightTokens)}
+        </strong>
+        {isExerciseCallout ? <span className="badge badge-peach">Exercise</span> : null}
+      </div>
+      {body.trim().length > 0 ? (
+        <div className="callout-body markdown-prose">
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={[rehypeSanitize]}
+            components={markdownComponents}
+          >
+            {body}
+          </ReactMarkdown>
+        </div>
+      ) : null}
+    </aside>
+  );
+}
+
+function ChecklistCard({
+  block,
+  highlightTokens,
+}: {
+  block: ChecklistBlockData;
+  highlightTokens: string[];
+}) {
+  const items = block.items ?? [];
+  const [checked, setChecked] = useState<Record<number, boolean>>({});
+
+  const toggle = (idx: number) => {
+    setChecked((prev) => ({ ...prev, [idx]: !prev[idx] }));
+  };
+
+  return (
+    <div className="checklist-card">
+      <div className="checklist-header">
+        <CheckSquare size={16} aria-hidden="true" />
+        <strong>{highlightPlainText(block.title || 'Checklist', highlightTokens)}</strong>
+      </div>
+      <ul className="checklist-items">
+        {items.map((item, idx) => {
+          const isChecked = Boolean(checked[idx]);
+          return (
+            <li key={`${block.id}-${idx}`} className={`checklist-item ${isChecked ? 'checked' : ''}`}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={isChecked}
+                  onChange={() => toggle(idx)}
+                />
+                <span>{highlightPlainText(item, highlightTokens)}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function InlineMcqCard({ block }: { block: McqBlockData }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [checked, setChecked] = useState(false);
   const q = block.question;
-  const hasAnswerKey = q.correctIndex !== undefined;
+  if (!q) {
+    return null;
+  }
+  const options = q.options ?? [];
+  const hasAnswerKey = q.correctIndex !== undefined && q.correctIndex >= 0;
   const isCorrect = hasAnswerKey && selected === q.correctIndex;
 
   return (
@@ -285,7 +429,7 @@ function InlineMcqCard({ block }: { block: McqBlockData }) {
       <span className="badge badge-peach">Quick Check</span>
       <h4>{q.question}</h4>
       <div className="mcq-options">
-        {q.options.map((option, idx) => (
+        {options.map((option, idx) => (
           <label
             key={`${block.id}-${idx}`}
             className={`mcq-option ${selected === idx ? 'selected' : ''} ${
@@ -398,8 +542,54 @@ export function ContentBlockRenderer({
             </div>
           }
         >
-          <LazyMermaidDiagram diagram={mb.diagram} description={mb.description} />
+          <LazyMermaidDiagram
+            diagram={mb.diagram}
+            description={mb.description || mb.caption || 'Architecture diagram'}
+          />
         </Suspense>
+      );
+    }
+    case 'callout':
+    case 'note':
+      return (
+        <CalloutCard
+          block={block as CalloutBlockData}
+          highlightTokens={highlightTokens}
+          markdownComponents={markdownComponents}
+        />
+      );
+    case 'checklist':
+      return (
+        <ChecklistCard
+          block={block as ChecklistBlockData}
+          highlightTokens={highlightTokens}
+        />
+      );
+    case 'table': {
+      const tb = block as TableBlockData;
+      return (
+        <div className="data-table-wrap">
+          <table className="data-table">
+            {tb.headers && tb.headers.length > 0 ? (
+              <thead>
+                <tr>
+                  {tb.headers.map((h, i) => (
+                    <th key={i}>{highlightPlainText(h, highlightTokens)}</th>
+                  ))}
+                </tr>
+              </thead>
+            ) : null}
+            <tbody>
+              {(tb.rows ?? []).map((row, ri) => (
+                <tr key={ri}>
+                  {row.map((cell, ci) => (
+                    <td key={ci}>{highlightPlainText(cell, highlightTokens)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       );
     }
     case 'exercise':
@@ -433,6 +623,7 @@ export function ContentBlockRenderer({
       );
     }
     case 'mcq':
+    case 'inlineQuiz':
       return <InlineMcqCard block={block as McqBlockData} />;
     case 'pdf': {
       const pdf = block as PdfBlockData;

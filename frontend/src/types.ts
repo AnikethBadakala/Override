@@ -414,24 +414,53 @@ export interface CodeBlockData {
   type: 'code';
   language: string;
   code: string;
-  explanation: string;
-  runInstructions: string;
+  filename?: string | null;
+  fileName?: string | null;
+  explanation?: string;
+  runInstructions?: string;
 }
 
 export interface MermaidBlockData {
   id: string;
   type: 'mermaid';
   diagram: string;
-  description: string;
+  description?: string | null;
+  caption?: string | null;
+}
+
+export type CalloutTone = 'info' | 'tip' | 'warning' | 'danger';
+
+export interface CalloutBlockData {
+  id: string;
+  type: 'callout' | 'note';
+  tone?: CalloutTone | string;
+  title?: string;
+  text?: string;
+  content?: string;
+  markdown?: string;
+}
+
+export interface ChecklistBlockData {
+  id: string;
+  type: 'checklist';
+  title?: string;
+  items?: string[];
+}
+
+export interface TableBlockData {
+  id: string;
+  type: 'table';
+  headers?: string[];
+  rows?: string[][];
 }
 
 export interface ExerciseBlockData {
   id: string;
   type: 'exercise';
   scenario: string;
-  requirements: string[];
-  hints: string[];
-  solution: string;
+  requirements?: string[];
+  hints?: string[];
+  solution?: string;
 }
 
 export interface InterviewBlockData {
@@ -461,7 +490,13 @@ export interface SimulationBlockData {
 
 export interface McqBlockData {
   id: string;
-  type: 'mcq';
+  type: 'mcq' | 'inlineQuiz';
+  question: AssessmentQuestion;
+}
+
+export interface InlineQuizBlockData {
+  id: string;
+  type: 'inlineQuiz';
   question: AssessmentQuestion;
 }
 
@@ -482,11 +517,15 @@ export type LessonBlock =
   | MarkdownBlock
   | CodeBlockData
   | MermaidBlockData
+  | CalloutBlockData
+  | ChecklistBlockData
+  | TableBlockData
   | ExerciseBlockData
   | InterviewBlockData
   | FlashcardBlockData
   | SimulationBlockData
   | McqBlockData
+  | InlineQuizBlockData
   | PdfBlockData
   | UnknownBlockData;
 

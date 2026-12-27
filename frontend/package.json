@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:blocks": "node scripts/test-content-blocks.mjs"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",
