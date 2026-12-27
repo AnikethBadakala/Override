@@ -252,6 +252,54 @@ public static partial class SearchService
 
         if (!root.TryGetProperty("levels", out var levelsEl) || levelsEl.ValueKind != JsonValueKind.Array)
         {
+            // Universal Schema V3.0 (root-level sections, chapters, and concepts/subtopics without difficulty levels)
+            var universalSections = LessonHierarchy.FlattenLevelSections(root);
+            var universalOrder = 1;
+            foreach (var flat in universalSections)
+            {
+                var bodySb = new StringBuilder();
+                if (!string.IsNullOrEmpty(flat.HierarchyPath))
+                {
+                    bodySb.Append(flat.HierarchyPath).Append(' ');
+                }
+                if (flat.Element.TryGetProperty("blocks", out var blocksEl) && blocksEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var blk in blocksEl.EnumerateArray())
+                    {
+                        ExtractBlockText(blk, bodySb);
+                    }
+                }
+
+                var bodyText = NormalizeWhitespace(bodySb.ToString());
+
+                entries.Add(new LessonSearchEntry
+                {
+                    Id = Guid.NewGuid(),
+                    TopicId = topic.Id,
+                    LessonId = lesson.Id,
+                    LessonRevision = lesson.Revision,
+                    EntryType = SearchEntryTypes.Section,
+                    DifficultyLevel = null,
+                    SectionId = flat.SectionId,
+                    SectionKind = flat.Kind,
+                    SectionTitle = flat.Title,
+                    HierarchyPath = flat.HierarchyPath is not null && flat.HierarchyPath.Length > 1000
+                        ? flat.HierarchyPath[..1000]
+                        : flat.HierarchyPath,
+                    TopicTitle = topic.Name,
+                    TopicDescription = docDescription,
+                    CategoryId = categoryId,
+                    CategoryName = categoryName,
+                    CollectionId = collectionId,
+                    CollectionName = collectionName,
+                    TagsText = tagsText,
+                    ObjectivesText = null,
+                    BodyText = bodyText,
+                    SearchOrder = universalOrder++,
+                    UpdatedAtUtc = now
+                });
+            }
+
             return entries;
         }
 
@@ -377,7 +425,13 @@ public static partial class SearchService
                 AppendProp(block, "title", sb);
                 break;
 
+            case "callout":
+                AppendProp(block, "title", sb);
+                AppendProp(block, "text", sb, stripMarkdown: true);
+                break;
+
             case "mcq":
+            case "inlineQuiz":
                 // Only index the question stem text if present; NEVER index correctIndex or explanation!
                 if (block.TryGetProperty("question", out var qObj) && qObj.ValueKind == JsonValueKind.Object)
                 {
@@ -762,7 +816,7 @@ public static partial class SearchService
                   && !n.IsArchived
                   && l.Status == LessonStatuses.Published
                   && l.IsActivePublished
-            select new { l.Id, l.Revision }
+            select new { l.Id, l.Revision, l.SchemaVersion }
         ).FirstOrDefaultAsync(cancellationToken);
 
         if (activeLesson is null)
@@ -770,6 +824,7 @@ public static partial class SearchService
             return null;
         }
 
+        var isUniversal = string.Equals(activeLesson.SchemaVersion, "3.0", StringComparison.Ordinal);
         var safePage = Math.Max(1, page);
         var safePageSize = Math.Clamp(pageSize <= 0 ? DefaultPageSize : pageSize, 1, MaxPageSize);
         var normalizedQuery = (rawQuery ?? string.Empty).Trim();
@@ -778,7 +833,7 @@ public static partial class SearchService
             normalizedQuery = normalizedQuery[..MaxQueryLength];
         }
 
-        var diffFilter = NormalizeDifficulty(difficulty);
+        var diffFilter = isUniversal ? null : NormalizeDifficulty(difficulty);
         var tokens = TokenizeQuery(normalizedQuery);
         if (tokens.Length == 0)
         {
@@ -867,7 +922,7 @@ public static partial class SearchService
             {
                 var (snippets, matchCount) = BuildSectionSnippets(x.Entry, normalizedQuery, tokens, maxSnippets: 3);
                 return new TopicSectionSearchMatchDto(
-                    DifficultyLevel: x.Entry.DifficultyLevel ?? "beginner",
+                    DifficultyLevel: x.Entry.DifficultyLevel ?? (isUniversal ? "universal" : "beginner"),
                     SectionId: x.Entry.SectionId!,
                     SectionKind: x.Entry.SectionKind,
                     SectionTitle: x.Entry.SectionTitle ?? x.Entry.SectionId!,

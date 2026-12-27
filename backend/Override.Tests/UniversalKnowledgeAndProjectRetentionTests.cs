@@ -5,6 +5,7 @@ using Override.Api.Data;
 using Override.Api.Lessons;
 using Override.Api.Library;
 using Override.Api.Projects;
+using Override.Api.Search;
 
 namespace Override.Tests;
 
@@ -418,5 +419,117 @@ Remote calls hang and exhaust thread pools.
         Assert.Equal(0, second.PurgedRevisionCount);
         Assert.Equal(0, second.PurgedPackageCount);
         Assert.Equal(0, second.LogicalBytesRemoved);
+    }
+
+    [Fact]
+    public async Task UniversalSearch_IndexesAllSectionsChaptersAndConceptsWithoutDifficultyRestriction()
+    {
+        var md = """
+            ---
+            formatVersion: "1.0"
+            title: "Universal Search Verification"
+            shortDescription: "Verify universal search across sections, chapters, and concepts."
+            category: "Architecture"
+            tags: [search, universal]
+            estimatedMinutes: 30
+            ---
+
+            <!-- @section: overview-sec | label: Intro -->
+
+            # Overview
+
+            This root section introduces universal searchkeyword indexing.
+
+            <!-- @chapter: ch-core -->
+
+            # Core Architecture
+
+            <!-- @section: ch-core-intro | label: Chapter Intro -->
+
+            ## Core Foundations
+
+            Chapter level searchkeyword explanation.
+
+            <!-- @concept: concept-indexing -->
+
+            ## Indexing Pipeline
+
+            <!-- @section: concept-indexing-how | label: Deep Dive -->
+
+            ### How Indexing Works
+
+            Concept level searchkeyword details.
+
+            <!-- @callout: Tip | tone: tip -->
+            Callout searchkeyword note inside concept.
+            """;
+
+        var parsed = KnowledgeMarkdownParser.ParseText(md);
+        Assert.True(parsed.IsValid, string.Join("; ", parsed.Errors.Select(e => e.Message)));
+
+        await using var db = CreateDb();
+        var now = DateTimeOffset.UtcNow;
+        var cat = new CatalogNode
+        {
+            Id = "cat-arch",
+            ParentId = null,
+            NodeType = CatalogNodeTypes.Track,
+            Name = "Architecture",
+            Sequence = "CAT-ARCH",
+            IsActiveLibrary = true,
+            IsArchived = false,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+        var topic = new CatalogNode
+        {
+            Id = "topic-univ-search",
+            ParentId = cat.Id,
+            NodeType = CatalogNodeTypes.Topic,
+            Name = "Universal Search Verification",
+            Sequence = "TOP-UNIV",
+            TagsJson = "[\"search\",\"universal\"]",
+            IsActiveLibrary = true,
+            IsArchived = false,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+        var lesson = new Lesson
+        {
+            Id = Guid.NewGuid(),
+            TopicId = topic.Id,
+            Revision = 1,
+            Title = topic.Name,
+            SchemaVersion = "3.0",
+            Status = LessonStatuses.Published,
+            IsActivePublished = true,
+            DocumentJson = parsed.CanonicalJson!,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+
+        db.CatalogNodes.AddRange(cat, topic);
+        db.Lessons.Add(lesson);
+        await db.SaveChangesAsync();
+
+        await SearchService.SyncTopicAsync(db, topic.Id, CancellationToken.None);
+
+        // Even if a legacy difficulty filter is supplied, universal Schema V3.0 content ignores it.
+        var res = await SearchService.SearchWithinTopicAsync(
+            db,
+            topic.Id,
+            "searchkeyword",
+            difficulty: "advanced",
+            page: 1,
+            pageSize: 20,
+            CancellationToken.None);
+
+        Assert.NotNull(res);
+        Assert.Null(res!.Difficulty);
+        Assert.Equal(3, res.TotalSections);
+        Assert.Contains(res.Items, i => i.SectionId == "overview-sec" && i.DifficultyLevel == "universal");
+        Assert.Contains(res.Items, i => i.SectionId == "ch-core-intro" && i.DifficultyLevel == "universal");
+        Assert.Contains(res.Items, i => i.SectionId == "concept-indexing-how" && i.DifficultyLevel == "universal");
+        Assert.Contains(res.Items, i => i.SectionId == "concept-indexing-how" && i.HierarchyPath != null && i.HierarchyPath.Contains("Indexing Pipeline"));
     }
 }

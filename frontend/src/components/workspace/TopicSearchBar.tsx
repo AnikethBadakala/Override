@@ -27,6 +27,7 @@ interface TopicSearchBarProps {
   topicId: string;
   initialQuery: string;
   autoOpenResults: boolean;
+  isUniversal?: boolean;
   onNavigateMatch: (match: TopicSectionSearchMatch, query: string) => void;
   onDismissHighlight: () => void;
 }
@@ -35,6 +36,7 @@ export function TopicSearchBar({
   topicId,
   initialQuery,
   autoOpenResults,
+  isUniversal = false,
   onNavigateMatch,
   onDismissHighlight,
 }: TopicSearchBarProps) {
@@ -108,7 +110,7 @@ export function TopicSearchBar({
       topicId,
       {
         q: debouncedQuery,
-        difficulty: difficulty === 'all' ? undefined : difficulty,
+        difficulty: isUniversal || difficulty === 'all' ? undefined : difficulty,
         page,
         pageSize: 10,
       },
@@ -135,7 +137,7 @@ export function TopicSearchBar({
       });
 
     return () => controller.abort();
-  }, [topicId, debouncedQuery, difficulty, page, panelOpen]);
+  }, [topicId, debouncedQuery, difficulty, isUniversal, page, panelOpen]);
 
   const handleDismiss = useCallback(() => {
     setQuery('');
@@ -196,7 +198,7 @@ export function TopicSearchBar({
 
   return (
     <section className="topic-search-wrap" aria-label="Search within this topic">
-      <div className="topic-search-controls">
+      <div className={`topic-search-controls${isUniversal ? ' is-universal' : ''}`}>
         <div className="topic-search-bar">
           <Search size={17} className="topic-search-icon" aria-hidden="true" />
           <input
@@ -240,30 +242,32 @@ export function TopicSearchBar({
           ) : null}
         </div>
 
-        <div
-          className="topic-search-filters"
-          role="group"
-          aria-label="Filter topic search results by difficulty"
-          style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}
-        >
-          <span
-            className="stat-subtext"
-            style={{ fontWeight: 600, fontSize: '0.76rem', textTransform: 'uppercase', letterSpacing: '0.03em', marginRight: '0.15rem' }}
+        {!isUniversal ? (
+          <div
+            className="topic-search-filters"
+            role="group"
+            aria-label="Filter topic search results by difficulty"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}
           >
-            Search filter:
-          </span>
-          {FILTER_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              className={`topic-search-filter-btn ${difficulty === opt.value ? 'active' : ''}`}
-              aria-pressed={difficulty === opt.value}
-              onClick={() => handleFilterChange(opt.value)}
+            <span
+              className="stat-subtext"
+              style={{ fontWeight: 600, fontSize: '0.76rem', textTransform: 'uppercase', letterSpacing: '0.03em', marginRight: '0.15rem' }}
             >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+              Search filter:
+            </span>
+            {FILTER_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className={`topic-search-filter-btn ${difficulty === opt.value ? 'active' : ''}`}
+                aria-pressed={difficulty === opt.value}
+                onClick={() => handleFilterChange(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {showResults ? (
@@ -277,7 +281,7 @@ export function TopicSearchBar({
               ) : data ? (
                 <>
                   {data.totalSections} matching section{data.totalSections === 1 ? '' : 's'} for “{data.query}”
-                  {difficulty !== 'all' ? ` in ${difficulty}` : ''}
+                  {!isUniversal && difficulty !== 'all' ? ` in ${difficulty}` : ''}
                 </>
               ) : null}
             </span>
@@ -305,7 +309,10 @@ export function TopicSearchBar({
             <div className="topic-search-state">
               <span>
                 No sections matched <strong>“{data.query}”</strong>
-                {difficulty !== 'all' ? ` at the ${difficulty} level` : ''}. Try another keyword or switch to All Levels.
+                {!isUniversal && difficulty !== 'all' ? ` at the ${difficulty} level` : ''}.{' '}
+                {isUniversal
+                  ? 'Try another keyword.'
+                  : 'Try another keyword or switch to All Levels.'}
               </span>
             </div>
           ) : data ? (
@@ -335,7 +342,9 @@ export function TopicSearchBar({
                           </div>
                         ) : null}
                         <div className="topic-search-result-top">
-                          <span className={`badge ${badgeTone}`}>{match.difficultyLevel}</span>
+                          {!isUniversal ? (
+                            <span className={`badge ${badgeTone}`}>{match.difficultyLevel}</span>
+                          ) : null}
                           <strong className="topic-search-result-title">
                             <HighlightedText text={match.sectionTitle} query={data.query} />
                           </strong>

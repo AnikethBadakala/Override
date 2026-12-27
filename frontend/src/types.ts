@@ -843,7 +843,7 @@ export interface GlobalTopicSearchResponse {
 }
 
 export interface TopicSectionSearchMatch {
-  difficultyLevel: DifficultyLevel;
+  difficultyLevel: DifficultyLevel | 'universal';
   sectionId: string;
   sectionKind: string | null;
   sectionTitle: string;

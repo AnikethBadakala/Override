@@ -609,19 +609,29 @@ export function LearningWorkspacePage() {
 
   const handleNavigateSearchMatch = useCallback(
     (match: TopicSectionSearchMatch, query: string) => {
+      const matchLevel =
+        isUniversalLesson || match.difficultyLevel === 'universal'
+          ? selectedLevel
+          : match.difficultyLevel;
       const targetKey = lessonResponse
-        ? `${lessonResponse.topicId}:${match.difficultyLevel}:${lessonResponse.revision}`
+        ? `${lessonResponse.topicId}:${matchLevel}:${lessonResponse.revision}`
         : '';
       if (targetKey) {
         restoredPositionRef.current = targetKey;
       }
-      setSelectedLevel(match.difficultyLevel);
+      if (!isUniversalLesson && match.difficultyLevel !== 'universal') {
+        setSelectedLevel(match.difficultyLevel);
+      }
       setActiveStepId(match.sectionId);
       setPendingScrollSectionId(match.sectionId);
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
-          next.set('level', match.difficultyLevel);
+          if (isUniversalLesson || match.difficultyLevel === 'universal') {
+            next.delete('level');
+          } else {
+            next.set('level', match.difficultyLevel);
+          }
           next.set('section', match.sectionId);
           if (query.trim()) {
             next.set('hl', query.trim());
@@ -637,7 +647,7 @@ export function LearningWorkspacePage() {
         setNavOpen(false);
       }
     },
-    [lessonResponse, setSearchParams],
+    [lessonResponse, isUniversalLesson, selectedLevel, setSearchParams],
   );
 
   const handleDismissSearchHighlight = useCallback(() => {
@@ -1037,6 +1047,7 @@ export function LearningWorkspacePage() {
         topicId={lessonResponse.topicId}
         initialQuery={highlightQuery}
         autoOpenResults={Boolean(highlightQuery) && !initialHasSectionParam}
+        isUniversal={isUniversalLesson}
         onNavigateMatch={handleNavigateSearchMatch}
         onDismissHighlight={handleDismissSearchHighlight}
       />
