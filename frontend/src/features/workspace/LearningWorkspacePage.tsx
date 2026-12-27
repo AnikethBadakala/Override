@@ -476,7 +476,10 @@ export function LearningWorkspacePage() {
         lessonResponse.revision,
         willComplete,
       );
-      if (res.xpAwarded > 0) {
+      if (res.topicMasteredNow) {
+        setIsMastered(true);
+        setToastMsg(`Topic completed! +${res.xpAwarded} XP earned.`);
+      } else if (res.xpAwarded > 0) {
         setToastMsg(`Section completed! +${res.xpAwarded} XP earned.`);
       }
     } catch (err) {
@@ -549,7 +552,11 @@ export function LearningWorkspacePage() {
       }
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
-        next.set('level', selectedLevel);
+        if (isUniversalLesson || !selectedLevel) {
+          next.delete('level');
+        } else {
+          next.set('level', selectedLevel);
+        }
         if (stepId !== ASSESSMENT_STEP_ID) {
           next.set('section', stepId);
         } else {
@@ -561,7 +568,7 @@ export function LearningWorkspacePage() {
         setNavOpen(false);
       }
     },
-    [selectedLevel, setSearchParams],
+    [isUniversalLesson, selectedLevel, setSearchParams],
   );
 
   const selectConceptWithUrl = useCallback(
@@ -1321,7 +1328,7 @@ export function LearningWorkspacePage() {
               {isAssessmentActive && currentLevelData.assessment ? (
                 <AssessmentPanel
                   assessment={currentLevelData.assessment}
-                  levelLabel={LEVEL_LABELS[selectedLevel]}
+                  levelLabel={isUniversalLesson ? 'Universal' : LEVEL_LABELS[selectedLevel]}
                   topicId={lessonResponse.topicId}
                   difficultyLevel={selectedLevel}
                   lessonRevision={lessonResponse.revision}

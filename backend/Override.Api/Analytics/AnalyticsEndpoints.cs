@@ -35,7 +35,6 @@ public static class AnalyticsEndpoints
             var clientSessionId = request.ClientSessionId?.Trim() ?? string.Empty;
 
             if (string.IsNullOrWhiteSpace(topicId) || topicId.Length > 32
-                || difficulty is not ("beginner" or "intermediate" or "advanced")
                 || string.IsNullOrWhiteSpace(sectionId) || sectionId.Length > 120
                 || string.IsNullOrWhiteSpace(clientSessionId) || clientSessionId.Length > 64
                 || request.Sequence < 1
@@ -58,7 +57,7 @@ public static class AnalyticsEndpoints
                       && l.Status == LessonStatuses.Published
                       && l.IsActivePublished
                       && l.Revision == request.LessonRevision
-                select new { l.Revision }
+                select new { l.Revision, l.SchemaVersion }
             ).FirstOrDefaultAsync(cancellationToken);
 
             if (validTopicLesson is null)
@@ -69,6 +68,16 @@ public static class AnalyticsEndpoints
                     Status: "topic_unavailable",
                     HeartbeatIntervalSeconds: DefaultHeartbeatIntervalSeconds,
                     InactivityThresholdSeconds: DefaultInactivityThresholdSeconds));
+            }
+
+            var isUniversal = LearningService.IsUniversalSchema(validTopicLesson.SchemaVersion);
+            difficulty = LearningService.NormalizeDifficulty(isUniversal, difficulty);
+            if (!isUniversal && !LearningService.IsValidLegacyDifficulty(difficulty))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["heartbeat"] = ["Invalid engagement heartbeat parameters."]
+                });
             }
 
             var now = DateTimeOffset.UtcNow;
@@ -281,14 +290,16 @@ public static class AnalyticsEndpoints
                 .Distinct()
                 .Count();
 
-            // Mastered topics (all levels in active published lesson completed)
+            // Mastered topics (all levels in active published legacy lesson completed, or universal topic completed)
             var activeLessons = await dbContext.Lessons.AsNoTracking()
                 .Where(l => l.Status == LessonStatuses.Published && l.IsActivePublished)
-                .Select(l => new { l.TopicId, l.DocumentJson })
+                .Select(l => new { l.TopicId, l.SchemaVersion, l.DocumentJson })
                 .ToListAsync(cancellationToken);
             var reqLevelsByTopic = activeLessons.ToDictionary(
                 l => l.TopicId,
-                l => LessonService.ExtractLevels(l.DocumentJson),
+                l => LearningService.IsUniversalSchema(l.SchemaVersion)
+                    ? [string.Empty]
+                    : LessonService.ExtractLevels(l.DocumentJson),
                 StringComparer.Ordinal);
 
             var allCompletedTopicProgress = await dbContext.UserTopicProgress.AsNoTracking()
@@ -468,9 +479,14 @@ public static class AnalyticsEndpoints
 
             var activeLessons = await dbContext.Lessons.AsNoTracking()
                 .Where(l => l.Status == LessonStatuses.Published && l.IsActivePublished)
-                .Select(l => new { l.TopicId, l.DocumentJson })
+                .Select(l => new { l.TopicId, l.SchemaVersion, l.DocumentJson })
                 .ToListAsync(cancellationToken);
-            var reqLevelsByTopic = activeLessons.ToDictionary(l => l.TopicId, l => LessonService.ExtractLevels(l.DocumentJson), StringComparer.Ordinal);
+            var reqLevelsByTopic = activeLessons.ToDictionary(
+                l => l.TopicId,
+                l => LearningService.IsUniversalSchema(l.SchemaVersion)
+                    ? [string.Empty]
+                    : LessonService.ExtractLevels(l.DocumentJson),
+                StringComparer.Ordinal);
 
             var sectionsByUser = await dbContext.UserSectionProgress.AsNoTracking()
                 .Where(s => userIds.Contains(s.UserId) && s.IsCompleted && !s.SectionId.StartsWith(LearningService.ObjectiveSectionPrefix))
@@ -810,9 +826,14 @@ public static class AnalyticsEndpoints
 
         var activeLessons = await dbContext.Lessons.AsNoTracking()
             .Where(l => l.Status == LessonStatuses.Published && l.IsActivePublished)
-            .Select(l => new { l.TopicId, l.DocumentJson })
+            .Select(l => new { l.TopicId, l.SchemaVersion, l.DocumentJson })
             .ToListAsync(cancellationToken);
-        var reqLevelsByTopic = activeLessons.ToDictionary(l => l.TopicId, l => LessonService.ExtractLevels(l.DocumentJson), StringComparer.Ordinal);
+        var reqLevelsByTopic = activeLessons.ToDictionary(
+            l => l.TopicId,
+            l => LearningService.IsUniversalSchema(l.SchemaVersion)
+                ? [string.Empty]
+                : LessonService.ExtractLevels(l.DocumentJson),
+            StringComparer.Ordinal);
 
         var engQuery = dbContext.LearningEngagementDaily.AsNoTracking();
         if (startDate.HasValue) engQuery = engQuery.Where(e => e.EngagementDate >= startDate.Value);

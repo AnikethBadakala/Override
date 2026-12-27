@@ -141,8 +141,10 @@ export function DashboardPage() {
                   <p className="continue-desc">
                     {dashboard.continueLearning.trackName
                       ? `${dashboard.continueLearning.trackName}${dashboard.continueLearning.moduleName ? ` · ${dashboard.continueLearning.moduleName}` : ''}`
-                      : 'Resume where you left off.'}{' '}
-                    ({dashboard.continueLearning.difficultyLevel})
+                      : 'Resume where you left off.'}
+                    {dashboard.continueLearning.difficultyLevel
+                      ? ` (${dashboard.continueLearning.difficultyLevel})`
+                      : ''}
                   </p>
                 </div>
                 <span className="badge badge-mint">Level {dashboard.level}</span>
@@ -161,7 +163,11 @@ export function DashboardPage() {
                   Resume your last saved section.
                 </span>
                 <Link
-                  to={`/workspace/${dashboard.continueLearning.topicId}?level=${encodeURIComponent(dashboard.continueLearning.difficultyLevel)}`}
+                  to={
+                    dashboard.continueLearning.difficultyLevel
+                      ? `/workspace/${dashboard.continueLearning.topicId}?level=${encodeURIComponent(dashboard.continueLearning.difficultyLevel)}`
+                      : `/workspace/${dashboard.continueLearning.topicId}`
+                  }
                   className="btn btn-peach"
                 >
                   <Play size={15} />
@@ -224,7 +230,7 @@ export function DashboardPage() {
                   key={rev.id}
                   topicId={rev.topicId}
                   topicTitle={rev.topicTitle}
-                  sectionTitle={`${rev.difficultyLevel} · Rev ${rev.lessonRevision}`}
+                  sectionTitle={`${rev.difficultyLevel ? `${rev.difficultyLevel} · ` : ''}Rev ${rev.lessonRevision}`}
                   dueLabel={rev.status === 'overdue' ? 'Overdue' : 'Due Today'}
                   urgency={rev.status === 'overdue' ? 'high' : 'medium'}
                 />

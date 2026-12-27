@@ -48,7 +48,7 @@ export function AssessmentPanel({
   }, [topicId, difficultyLevel, lessonRevision]);
 
   const canUseServerGrading =
-    !isAdminPreview && gradingAvailable && Boolean(topicId) && Boolean(difficultyLevel) && Boolean(lessonRevision);
+    !isAdminPreview && gradingAvailable && Boolean(topicId) && difficultyLevel !== undefined && Boolean(lessonRevision);
   const canGradeLocally = isAdminPreview;
   const total = assessment.questions.length;
   const answeredCount = Object.keys(answers).length;
@@ -78,7 +78,7 @@ export function AssessmentPanel({
       return;
     }
 
-    if (!canUseServerGrading || !topicId || !difficultyLevel || !lessonRevision) {
+    if (!canUseServerGrading || !topicId || difficultyLevel === undefined || !lessonRevision) {
       return;
     }
 

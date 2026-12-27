@@ -514,7 +514,8 @@ public static partial class LessonHierarchy
             using var doc = JsonDocument.Parse(documentJson);
             if (!doc.RootElement.TryGetProperty("levels", out var levelsEl) || levelsEl.ValueKind != JsonValueKind.Array)
             {
-                return new HierarchyProgressDto(0, 0, 0, []);
+                // Universal Schema V3.0 (root-level sections/chapters, no difficulty levels)
+                return ComputeContainerProgress(doc.RootElement, completedSectionIds);
             }
 
             foreach (var lvl in levelsEl.EnumerateArray())
@@ -523,22 +524,7 @@ public static partial class LessonHierarchy
                 var lvlName = lvl.TryGetProperty("level", out var lp) ? lp.GetString() : null;
                 if (!string.Equals(lvlName, difficultyLevel, StringComparison.OrdinalIgnoreCase)) continue;
 
-                var flattened = FlattenLevelSections(lvl);
-                var uniqueIds = flattened.Select(s => s.SectionId).Distinct(StringComparer.Ordinal).ToList();
-                var total = uniqueIds.Count;
-                var completed = uniqueIds.Count(completedSectionIds.Contains);
-                var pct = total > 0 ? (int)Math.Round(completed * 100.0 / total) : 0;
-
-                var nodeProgress = new List<HierarchyNodeProgressDto>();
-                if (lvl.TryGetProperty("chapters", out var chaptersEl) && chaptersEl.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var ch in chaptersEl.EnumerateArray())
-                    {
-                        AggregateNodeProgress(ch, "chapter", completedSectionIds, nodeProgress);
-                    }
-                }
-
-                return new HierarchyProgressDto(total, completed, Math.Clamp(pct, 0, 100), nodeProgress);
+                return ComputeContainerProgress(lvl, completedSectionIds);
             }
         }
         catch
@@ -547,6 +533,28 @@ public static partial class LessonHierarchy
         }
 
         return new HierarchyProgressDto(0, 0, 0, []);
+    }
+
+    private static HierarchyProgressDto ComputeContainerProgress(
+        JsonElement containerEl,
+        IReadOnlySet<string> completedSectionIds)
+    {
+        var flattened = FlattenLevelSections(containerEl);
+        var uniqueIds = flattened.Select(s => s.SectionId).Distinct(StringComparer.Ordinal).ToList();
+        var total = uniqueIds.Count;
+        var completed = uniqueIds.Count(completedSectionIds.Contains);
+        var pct = total > 0 ? (int)Math.Round(completed * 100.0 / total) : 0;
+
+        var nodeProgress = new List<HierarchyNodeProgressDto>();
+        if (containerEl.TryGetProperty("chapters", out var chaptersEl) && chaptersEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var ch in chaptersEl.EnumerateArray())
+            {
+                AggregateNodeProgress(ch, "chapter", completedSectionIds, nodeProgress);
+            }
+        }
+
+        return new HierarchyProgressDto(total, completed, Math.Clamp(pct, 0, 100), nodeProgress);
     }
 
     private static HashSet<string> AggregateNodeProgress(

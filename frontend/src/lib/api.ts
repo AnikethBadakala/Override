@@ -568,6 +568,7 @@ export function toggleSectionProgress(
   sectionId: string;
   isCompleted: boolean;
   xpAwarded: number;
+  topicMasteredNow?: boolean;
 }> {
   const ctx = getLocalDateContext();
   return requestJson(

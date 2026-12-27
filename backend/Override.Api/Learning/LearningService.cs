@@ -86,6 +86,43 @@ public static class LearningService
     public static bool IsObjectiveKey(string sectionId) =>
         sectionId.StartsWith(ObjectiveSectionPrefix, StringComparison.Ordinal);
 
+    public static bool IsUniversalSchema(string? schemaVersion) =>
+        Override.Api.Library.KnowledgeMarkdownParser.IsUniversalSchemaVersion(schemaVersion);
+
+    public static string NormalizeDifficulty(bool isUniversal, string? requestedDifficulty) =>
+        isUniversal
+            ? string.Empty
+            : requestedDifficulty?.Trim().ToLowerInvariant() ?? string.Empty;
+
+    public static bool IsValidLegacyDifficulty(string difficulty) =>
+        difficulty is "beginner" or "intermediate" or "advanced";
+
+    public static (int TotalSections, int CompletedSections, bool IsComplete) EvaluateUniversalCompletion(
+        string documentJson,
+        IReadOnlySet<string> completedSectionIds)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(documentJson);
+            var activeIds = Override.Api.Lessons.LessonHierarchy.FlattenLevelSections(doc.RootElement)
+                .Select(s => s.SectionId)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var completed = activeIds.Count(completedSectionIds.Contains);
+            return (activeIds.Count, completed, activeIds.Count > 0 && completed >= activeIds.Count);
+        }
+        catch
+        {
+            return (0, 0, false);
+        }
+    }
+
+    public static bool HasValidAssessment(string documentJson, bool isUniversal, string difficulty)
+    {
+        var (_, questions) = ExtractAssessmentForGrading(documentJson, isUniversal, difficulty);
+        return questions.Count > 0;
+    }
+
     /// <summary>
     /// Awards XP idempotently using the unique IdempotencyKey index.
     /// Returns true if XP was newly awarded, false if the key already existed.
@@ -280,8 +317,9 @@ public static class LearningService
     }
 
     /// <summary>
-    /// Computes which topics the user has mastered (all available levels in the active published lesson are Completed).
-    /// Also works with historical completed progress when a lesson has fewer/different levels.
+    /// Computes which topics the user has mastered:
+    /// - Legacy V1/V2: all available difficulty levels in the active published lesson are Completed.
+    /// - Universal V3.0: UserTopicProgress is Completed with empty difficulty, or all active leaf sections are Completed.
     /// </summary>
     public static async Task<HashSet<string>> GetMasteredTopicIdsAsync(
         OverrideDbContext dbContext,
@@ -294,12 +332,22 @@ public static class LearningService
             .Select(p => new { p.TopicId, p.DifficultyLevel })
             .ToListAsync(cancellationToken);
 
-        if (completedRows.Count == 0)
+        var completedSections = await dbContext.UserSectionProgress
+            .AsNoTracking()
+            .Where(s => s.UserId == userId && s.IsCompleted && s.DifficultyLevel == string.Empty)
+            .Select(s => new { s.TopicId, s.SectionId })
+            .ToListAsync(cancellationToken);
+
+        var candidateTopicIds = completedRows.Select(r => r.TopicId)
+            .Concat(completedSections.Select(s => s.TopicId))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        if (candidateTopicIds.Count == 0)
         {
             return [];
         }
 
-        var candidateTopicIds = completedRows.Select(r => r.TopicId).Distinct(StringComparer.Ordinal).ToList();
         var completedByTopic = completedRows
             .GroupBy(r => r.TopicId, StringComparer.Ordinal)
             .ToDictionary(
@@ -307,15 +355,39 @@ public static class LearningService
                 g => g.Select(x => x.DifficultyLevel).ToHashSet(StringComparer.OrdinalIgnoreCase),
                 StringComparer.Ordinal);
 
+        var completedSectionsByTopic = completedSections
+            .GroupBy(s => s.TopicId, StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(x => x.SectionId).Where(id => !IsObjectiveKey(id)).ToHashSet(StringComparer.Ordinal),
+                StringComparer.Ordinal);
+
         var activeLessons = await dbContext.Lessons
             .AsNoTracking()
             .Where(l => candidateTopicIds.Contains(l.TopicId) && l.Status == LessonStatuses.Published && l.IsActivePublished)
-            .Select(l => new { l.TopicId, l.DocumentJson })
+            .Select(l => new { l.TopicId, l.SchemaVersion, l.DocumentJson })
             .ToListAsync(cancellationToken);
 
         var mastered = new HashSet<string>(StringComparer.Ordinal);
         foreach (var lesson in activeLessons)
         {
+            if (IsUniversalSchema(lesson.SchemaVersion))
+            {
+                if (completedByTopic.TryGetValue(lesson.TopicId, out var doneDiffs)
+                    && doneDiffs.Contains(string.Empty))
+                {
+                    mastered.Add(lesson.TopicId);
+                    continue;
+                }
+
+                if (completedSectionsByTopic.TryGetValue(lesson.TopicId, out var doneSecs)
+                    && EvaluateUniversalCompletion(lesson.DocumentJson, doneSecs).IsComplete)
+                {
+                    mastered.Add(lesson.TopicId);
+                }
+                continue;
+            }
+
             var requiredLevels = Lessons.LessonService.ExtractLevels(lesson.DocumentJson);
             if (requiredLevels.Length == 0)
             {
@@ -340,12 +412,6 @@ public static class LearningService
         LearningOptions options,
         CancellationToken cancellationToken)
     {
-        var difficulty = request.DifficultyLevel?.Trim().ToLowerInvariant() ?? string.Empty;
-        if (difficulty is not ("beginner" or "intermediate" or "advanced"))
-        {
-            throw new ArgumentException("Difficulty level must be beginner, intermediate, or advanced.");
-        }
-
         var lesson = await dbContext.Lessons
             .AsNoTracking()
             .FirstOrDefaultAsync(
@@ -359,6 +425,13 @@ public static class LearningService
             return null;
         }
 
+        var isUniversal = IsUniversalSchema(lesson.SchemaVersion);
+        var difficulty = NormalizeDifficulty(isUniversal, request.DifficultyLevel);
+        if (!isUniversal && !IsValidLegacyDifficulty(difficulty))
+        {
+            throw new ArgumentException("Difficulty level must be beginner, intermediate, or advanced.");
+        }
+
         if (request.LessonRevision.HasValue && request.LessonRevision.Value != lesson.Revision)
         {
             throw new InvalidOperationException(
@@ -366,10 +439,13 @@ public static class LearningService
         }
 
         // Parse authoritative questions and passPercent from the stored server JSON.
-        var (passPercent, questions) = ExtractAssessmentForGrading(lesson.DocumentJson, difficulty);
+        var (passPercent, questions) = ExtractAssessmentForGrading(lesson.DocumentJson, isUniversal, difficulty);
         if (questions.Count == 0)
         {
-            throw new ArgumentException($"No mandatory assessment exists for difficulty level '{difficulty}'.");
+            throw new ArgumentException(
+                isUniversal
+                    ? "No assessment exists for this universal lesson."
+                    : $"No mandatory assessment exists for difficulty level '{difficulty}'.");
         }
 
         var submittedAnswers = request.Answers ?? new Dictionary<string, int>(StringComparer.Ordinal);
@@ -549,7 +625,7 @@ public static class LearningService
                     dbContext,
                     userId,
                     options.XpPerFirstAssessmentPass,
-                    $"Passed {difficulty} assessment",
+                    isUniversal ? "Passed assessment" : $"Passed {difficulty} assessment",
                     passKey,
                     $"{topicId}|{difficulty}",
                     now,
@@ -559,48 +635,58 @@ public static class LearningService
                     xpAwarded += options.XpPerFirstAssessmentPass;
                 }
 
-                // Check if all available levels for this topic are now Completed.
-                var requiredLevels = Lessons.LessonService.ExtractLevels(lesson.DocumentJson);
-                if (requiredLevels.Length > 0)
+                // Check if the topic is now mastered (universal or all legacy levels completed).
+                var isNowMastered = false;
+                if (isUniversal)
                 {
-                    var doneLevels = await dbContext.UserTopicProgress
-                        .AsNoTracking()
-                        .Where(p => p.UserId == userId
-                                    && p.TopicId == topicId
-                                    && p.Status == TopicProgressStatuses.Completed)
-                        .Select(p => p.DifficultyLevel)
-                        .ToListAsync(cancellationToken);
-
-                    var doneSet = doneLevels.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    if (requiredLevels.All(lvl => doneSet.Contains(lvl)))
+                    isNowMastered = true;
+                }
+                else
+                {
+                    var requiredLevels = Lessons.LessonService.ExtractLevels(lesson.DocumentJson);
+                    if (requiredLevels.Length > 0)
                     {
-                        var masteryKey = $"xp:topic-mastered:{userId}:{topicId}";
-                        var awardedMastery = await TryAwardXpInCurrentTransactionAsync(
-                            dbContext,
-                            userId,
-                            options.XpPerTopicMastered,
-                            "Mastered topic across all available levels",
-                            masteryKey,
-                            topicId,
-                            now,
-                            cancellationToken);
+                        var doneLevels = await dbContext.UserTopicProgress
+                            .AsNoTracking()
+                            .Where(p => p.UserId == userId
+                                        && p.TopicId == topicId
+                                        && p.Status == TopicProgressStatuses.Completed)
+                            .Select(p => p.DifficultyLevel)
+                            .ToListAsync(cancellationToken);
 
-                        if (awardedMastery)
+                        var doneSet = doneLevels.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        isNowMastered = requiredLevels.All(lvl => doneSet.Contains(lvl));
+                    }
+                }
+
+                if (isNowMastered)
+                {
+                    var masteryKey = $"xp:topic-mastered:{userId}:{topicId}";
+                    var awardedMastery = await TryAwardXpInCurrentTransactionAsync(
+                        dbContext,
+                        userId,
+                        options.XpPerTopicMastered,
+                        isUniversal ? "Completed universal topic" : "Mastered topic across all available levels",
+                        masteryKey,
+                        topicId,
+                        now,
+                        cancellationToken);
+
+                    if (awardedMastery)
+                    {
+                        topicMasteredNow = true;
+                        xpAwarded += options.XpPerTopicMastered;
+                        dbContext.UserActivity.Add(new UserActivity
                         {
-                            topicMasteredNow = true;
-                            xpAwarded += options.XpPerTopicMastered;
-                            dbContext.UserActivity.Add(new UserActivity
-                            {
-                                Id = Guid.NewGuid(),
-                                UserId = userId,
-                                ActivityDate = localDate,
-                                ActivityType = ActivityTypes.TopicMastered,
-                                ReferenceId = topicId,
-                                MinutesSpent = 0,
-                                OccurredAtUtc = now
-                            });
-                            await dbContext.SaveChangesAsync(cancellationToken);
-                        }
+                            Id = Guid.NewGuid(),
+                            UserId = userId,
+                            ActivityDate = localDate,
+                            ActivityType = ActivityTypes.TopicMastered,
+                            ReferenceId = topicId,
+                            MinutesSpent = 0,
+                            OccurredAtUtc = now
+                        });
+                        await dbContext.SaveChangesAsync(cancellationToken);
                     }
                 }
             }
@@ -680,13 +766,15 @@ public static class LearningService
 
     private static (int PassPercent, List<GradingQuestion> Questions) ExtractAssessmentForGrading(
         string documentJson,
+        bool isUniversal,
         string difficulty)
     {
         using var doc = JsonDocument.Parse(documentJson);
-        if (!doc.RootElement.TryGetProperty("levels", out var levelsEl)
+        if (isUniversal
+            || !doc.RootElement.TryGetProperty("levels", out var levelsEl)
             || levelsEl.ValueKind != JsonValueKind.Array)
         {
-            return (70, []);
+            return ExtractAssessmentFromObject(doc.RootElement);
         }
 
         foreach (var levelEl in levelsEl.EnumerateArray())
@@ -702,48 +790,53 @@ public static class LearningService
                 continue;
             }
 
-            if (!levelEl.TryGetProperty("assessment", out var assessEl)
-                || assessEl.ValueKind != JsonValueKind.Object)
-            {
-                return (70, []);
-            }
-
-            var passPercent = assessEl.TryGetProperty("passPercent", out var pp) && pp.TryGetInt32(out var ppVal)
-                ? ppVal
-                : 70;
-
-            var questions = new List<GradingQuestion>();
-            if (assessEl.TryGetProperty("questions", out var qArr) && qArr.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var qEl in qArr.EnumerateArray())
-                {
-                    if (qEl.ValueKind != JsonValueKind.Object)
-                    {
-                        continue;
-                    }
-
-                    var id = qEl.TryGetProperty("id", out var idProp) ? idProp.GetString() : null;
-                    var correctIdx = qEl.TryGetProperty("correctIndex", out var ciProp) && ciProp.TryGetInt32(out var ci)
-                        ? ci
-                        : -1;
-                    var optionCount = qEl.TryGetProperty("options", out var optsProp) && optsProp.ValueKind == JsonValueKind.Array
-                        ? optsProp.GetArrayLength()
-                        : 0;
-                    var explanation = qEl.TryGetProperty("explanation", out var expProp)
-                        ? expProp.GetString() ?? string.Empty
-                        : string.Empty;
-
-                    if (!string.IsNullOrWhiteSpace(id) && correctIdx >= 0 && optionCount > 0)
-                    {
-                        questions.Add(new GradingQuestion(id, correctIdx, optionCount, explanation));
-                    }
-                }
-            }
-
-            return (passPercent, questions);
+            return ExtractAssessmentFromObject(levelEl);
         }
 
         return (70, []);
+    }
+
+    private static (int PassPercent, List<GradingQuestion> Questions) ExtractAssessmentFromObject(JsonElement containerEl)
+    {
+        if (!containerEl.TryGetProperty("assessment", out var assessEl)
+            || assessEl.ValueKind != JsonValueKind.Object)
+        {
+            return (70, []);
+        }
+
+        var passPercent = assessEl.TryGetProperty("passPercent", out var pp) && pp.TryGetInt32(out var ppVal)
+            ? ppVal
+            : 70;
+
+        var questions = new List<GradingQuestion>();
+        if (assessEl.TryGetProperty("questions", out var qArr) && qArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var qEl in qArr.EnumerateArray())
+            {
+                if (qEl.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var id = qEl.TryGetProperty("id", out var idProp) ? idProp.GetString() : null;
+                var correctIdx = qEl.TryGetProperty("correctIndex", out var ciProp) && ciProp.TryGetInt32(out var ci)
+                    ? ci
+                    : -1;
+                var optionCount = qEl.TryGetProperty("options", out var optsProp) && optsProp.ValueKind == JsonValueKind.Array
+                    ? optsProp.GetArrayLength()
+                    : 0;
+                var explanation = qEl.TryGetProperty("explanation", out var expProp)
+                    ? expProp.GetString() ?? string.Empty
+                    : string.Empty;
+
+                if (!string.IsNullOrWhiteSpace(id) && correctIdx >= 0 && optionCount > 0)
+                {
+                    questions.Add(new GradingQuestion(id, correctIdx, optionCount, explanation));
+                }
+            }
+        }
+
+        return (passPercent, questions);
     }
 
     public static (int NextIntervalDays, double NextEaseFactor, int NextRepetitionCount) ComputeNextRevision(

@@ -189,15 +189,6 @@ public static class LearningEndpoints
             var userId = httpContext.User.GetUserId();
             if (userId is null) return Results.Unauthorized();
 
-            var difficulty = request.DifficultyLevel?.Trim().ToLowerInvariant() ?? string.Empty;
-            if (difficulty is not ("beginner" or "intermediate" or "advanced"))
-            {
-                return Results.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["difficultyLevel"] = ["Difficulty level must be beginner, intermediate, or advanced."]
-                });
-            }
-
             if (string.IsNullOrWhiteSpace(sectionId) || sectionId.Length > 120 || LearningService.IsObjectiveKey(sectionId))
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]>
@@ -210,6 +201,24 @@ public static class LearningEndpoints
                 .AsNoTracking()
                 .AnyAsync(n => n.Id == topicId && n.NodeType == CatalogNodeTypes.Topic, cancellationToken);
             if (!topicExists) return Results.NotFound();
+
+            var activeLesson = await dbContext.Lessons
+                .AsNoTracking()
+                .Where(l => l.TopicId == topicId && l.Status == LessonStatuses.Published && l.IsActivePublished)
+                .Select(l => new { l.Revision, l.SchemaVersion, l.DocumentJson })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var isUniversal = activeLesson is not null
+                              && LearningService.IsUniversalSchema(activeLesson.SchemaVersion);
+
+            var difficulty = LearningService.NormalizeDifficulty(isUniversal, request.DifficultyLevel);
+            if (!isUniversal && !LearningService.IsValidLegacyDifficulty(difficulty))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["difficultyLevel"] = ["Difficulty level must be beginner, intermediate, or advanced."]
+                });
+            }
 
             var revision = Math.Max(1, request.LessonRevision);
             var now = DateTimeOffset.UtcNow;
@@ -257,7 +266,7 @@ public static class LearningEndpoints
 
             if (topicProgress is null)
             {
-                dbContext.UserTopicProgress.Add(new UserTopicProgress
+                topicProgress = new UserTopicProgress
                 {
                     Id = Guid.NewGuid(),
                     UserId = userId.Value,
@@ -267,7 +276,8 @@ public static class LearningEndpoints
                     Status = request.IsCompleted ? TopicProgressStatuses.InProgress : TopicProgressStatuses.NotStarted,
                     CreatedAtUtc = now,
                     UpdatedAtUtc = now
-                });
+                };
+                dbContext.UserTopicProgress.Add(topicProgress);
             }
             else if (topicProgress.Status == TopicProgressStatuses.NotStarted && request.IsCompleted)
             {
@@ -279,6 +289,7 @@ public static class LearningEndpoints
             await dbContext.SaveChangesAsync(cancellationToken);
 
             var xpAwarded = 0;
+            var topicMasteredNow = false;
             if (request.IsCompleted)
             {
                 var localDate = LearningService.ResolveUserLocalDate(request.LocalDate, request.TzOffsetMinutes);
@@ -301,7 +312,72 @@ public static class LearningEndpoints
                     $"{topicId}|{difficulty}|{sectionId}",
                     cancellationToken);
 
-                if (awarded) xpAwarded = learningOptions.Value.XpPerSection;
+                if (awarded) xpAwarded += learningOptions.Value.XpPerSection;
+
+                // Universal topics without a final assessment complete and master automatically
+                // once all active leaf sections are completed.
+                if (isUniversal && activeLesson is not null
+                    && !LearningService.HasValidAssessment(activeLesson.DocumentJson, isUniversal: true, string.Empty))
+                {
+                    var completedSectionRows = await dbContext.UserSectionProgress
+                        .AsNoTracking()
+                        .Where(s => s.UserId == userId.Value
+                                    && s.TopicId == topicId
+                                    && s.DifficultyLevel == string.Empty
+                                    && s.IsCompleted)
+                        .Select(s => s.SectionId)
+                        .Distinct()
+                        .ToListAsync(cancellationToken);
+
+                    var completedSet = completedSectionRows
+                        .Where(id => !LearningService.IsObjectiveKey(id))
+                        .ToHashSet(StringComparer.Ordinal);
+
+                    var eval = LearningService.EvaluateUniversalCompletion(activeLesson.DocumentJson, completedSet);
+                    if (eval.IsComplete)
+                    {
+                        var trackedProgress = await dbContext.UserTopicProgress
+                            .FirstOrDefaultAsync(
+                                p => p.UserId == userId.Value
+                                     && p.TopicId == topicId
+                                     && p.DifficultyLevel == string.Empty,
+                                cancellationToken);
+
+                        if (trackedProgress is not null && trackedProgress.Status != TopicProgressStatuses.Completed)
+                        {
+                            trackedProgress.Status = TopicProgressStatuses.Completed;
+                            trackedProgress.NeedsRevision = false;
+                            trackedProgress.LessonRevision = activeLesson.Revision;
+                            trackedProgress.LastCompletedAtUtc = now;
+                            trackedProgress.UpdatedAtUtc = now;
+                            await dbContext.SaveChangesAsync(cancellationToken);
+                        }
+
+                        var masteryKey = $"xp:topic-mastered:{userId.Value}:{topicId}";
+                        var awardedMastery = await LearningService.TryAwardXpAsync(
+                            dbContext,
+                            userId.Value,
+                            learningOptions.Value.XpPerTopicMastered,
+                            "Completed universal topic",
+                            masteryKey,
+                            topicId,
+                            cancellationToken);
+
+                        if (awardedMastery)
+                        {
+                            topicMasteredNow = true;
+                            xpAwarded += learningOptions.Value.XpPerTopicMastered;
+                            await LearningService.RecordActivityAsync(
+                                dbContext,
+                                userId.Value,
+                                localDate,
+                                ActivityTypes.TopicMastered,
+                                topicId,
+                                minutesSpent: 0,
+                                cancellationToken);
+                        }
+                    }
+                }
             }
 
             return Results.Ok(new
@@ -311,7 +387,8 @@ public static class LearningEndpoints
                 lessonRevision = revision,
                 sectionId,
                 isCompleted = existing.IsCompleted,
-                xpAwarded
+                xpAwarded,
+                topicMasteredNow
             });
         }).RequireAuthorization(AuthPolicies.AuthenticatedUser)
           .WithName("ToggleSectionProgress");
@@ -327,15 +404,6 @@ public static class LearningEndpoints
             var userId = httpContext.User.GetUserId();
             if (userId is null) return Results.Unauthorized();
 
-            var difficulty = request.DifficultyLevel?.Trim().ToLowerInvariant() ?? string.Empty;
-            if (difficulty is not ("beginner" or "intermediate" or "advanced"))
-            {
-                return Results.ValidationProblem(new Dictionary<string, string[]>
-                {
-                    ["difficultyLevel"] = ["Difficulty level must be beginner, intermediate, or advanced."]
-                });
-            }
-
             if (objectiveIndex is < 0 or > 100)
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]>
@@ -348,6 +416,22 @@ public static class LearningEndpoints
                 .AsNoTracking()
                 .AnyAsync(n => n.Id == topicId && n.NodeType == CatalogNodeTypes.Topic, cancellationToken);
             if (!topicExists) return Results.NotFound();
+
+            var activeSchema = await dbContext.Lessons
+                .AsNoTracking()
+                .Where(l => l.TopicId == topicId && l.Status == LessonStatuses.Published && l.IsActivePublished)
+                .Select(l => l.SchemaVersion)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var isUniversal = LearningService.IsUniversalSchema(activeSchema);
+            var difficulty = LearningService.NormalizeDifficulty(isUniversal, request.DifficultyLevel);
+            if (!isUniversal && !LearningService.IsValidLegacyDifficulty(difficulty))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["difficultyLevel"] = ["Difficulty level must be beginner, intermediate, or advanced."]
+                });
+            }
 
             var revision = Math.Max(1, request.LessonRevision);
             var key = $"{LearningService.ObjectiveSectionPrefix}{objectiveIndex}";
@@ -409,8 +493,25 @@ public static class LearningEndpoints
             var userId = httpContext.User.GetUserId();
             if (userId is null) return Results.Unauthorized();
 
-            var difficulty = request.DifficultyLevel?.Trim().ToLowerInvariant() ?? "beginner";
-            if (difficulty is not ("beginner" or "intermediate" or "advanced"))
+            if (string.IsNullOrWhiteSpace(request.SectionId) || request.SectionId.Length > 100)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["sectionId"] = ["Section ID is required."]
+                });
+            }
+
+            var activeSchema = await dbContext.Lessons
+                .AsNoTracking()
+                .Where(l => l.TopicId == topicId && l.Status == LessonStatuses.Published && l.IsActivePublished)
+                .Select(l => l.SchemaVersion)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var isUniversal = LearningService.IsUniversalSchema(activeSchema);
+            var difficulty = isUniversal
+                ? string.Empty
+                : (request.DifficultyLevel?.Trim().ToLowerInvariant() ?? "beginner");
+            if (!isUniversal && !LearningService.IsValidLegacyDifficulty(difficulty))
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]>
                 {
@@ -600,7 +701,7 @@ public static class LearningEndpoints
                 : await dbContext.Lessons
                     .AsNoTracking()
                     .Where(l => topicIds.Contains(l.TopicId) && l.Status == LessonStatuses.Published && l.IsActivePublished)
-                    .Select(l => new { l.TopicId, l.Revision, l.DocumentJson })
+                    .Select(l => new { l.TopicId, l.Revision, l.SchemaVersion, l.DocumentJson })
                     .ToListAsync(cancellationToken);
             var activeLessonMap = activeLessons.ToDictionary(l => l.TopicId, StringComparer.Ordinal);
 
@@ -673,8 +774,30 @@ public static class LearningEndpoints
                 var topicProgs = progressRows.Where(p => string.Equals(p.TopicId, r.TopicId, StringComparison.Ordinal)).ToList();
                 var progressStatus = TopicProgressStatuses.NotStarted;
                 var progressPercent = 0;
+                var isUniversalBookmark = hasActiveLesson && LearningService.IsUniversalSchema(activeLesson!.SchemaVersion);
 
-                if (!string.IsNullOrEmpty(r.DifficultyLevel))
+                if (isUniversalBookmark)
+                {
+                    var totalSecs = CountLevelSections(activeLesson!.DocumentJson, string.Empty);
+                    var doneSecs = sectionProgressRows
+                        .Where(s => string.Equals(s.TopicId, r.TopicId, StringComparison.Ordinal)
+                                    && s.DifficultyLevel == string.Empty
+                                    && !LearningService.IsObjectiveKey(s.SectionId))
+                        .Select(s => s.SectionId)
+                        .Distinct(StringComparer.Ordinal)
+                        .Count();
+                    progressPercent = totalSecs > 0 ? Math.Clamp((int)Math.Round(doneSecs * 100.0 / totalSecs), 0, 100) : 0;
+                    if (isMastered)
+                    {
+                        progressStatus = TopicProgressStatuses.Completed;
+                        progressPercent = 100;
+                    }
+                    else if (doneSecs > 0 || topicProgs.Any(p => p.Status is TopicProgressStatuses.Completed or TopicProgressStatuses.InProgress))
+                    {
+                        progressStatus = TopicProgressStatuses.InProgress;
+                    }
+                }
+                else if (!string.IsNullOrEmpty(r.DifficultyLevel))
                 {
                     var lvlProg = topicProgs.FirstOrDefault(p => string.Equals(p.DifficultyLevel, r.DifficultyLevel, StringComparison.OrdinalIgnoreCase));
                     progressStatus = lvlProg?.Status ?? TopicProgressStatuses.NotStarted;
@@ -798,15 +921,37 @@ public static class LearningEndpoints
                 });
             }
 
+            var topic = await dbContext.CatalogNodes
+                .AsNoTracking()
+                .Where(n => n.Id == topicId && n.NodeType == CatalogNodeTypes.Topic)
+                .Select(n => new { n.Id, n.Name, n.CategoryId, n.LearningTrack, n.ModuleName, n.IsArchived, n.IsActiveLibrary })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (topic is null) return Results.NotFound();
+
+            var activeLesson = await dbContext.Lessons
+                .AsNoTracking()
+                .Where(l => l.TopicId == topicId && l.Status == LessonStatuses.Published && l.IsActivePublished)
+                .Select(l => new { l.Revision, l.SchemaVersion, l.DocumentJson })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var isUniversal = activeLesson is not null && LearningService.IsUniversalSchema(activeLesson.SchemaVersion);
+
             string? difficultyLevel = null;
             string? sectionId = null;
             string? sectionTitle = null;
             string targetKey = "topic";
 
-            if (bmType is BookmarkTypes.Difficulty or BookmarkTypes.Section)
+            if (bmType == BookmarkTypes.Difficulty)
             {
+                if (isUniversal)
+                {
+                    return Results.ValidationProblem(new Dictionary<string, string[]>
+                    {
+                        ["bookmarkType"] = ["Universal topics do not have difficulty levels. Bookmark the topic or a section instead."]
+                    });
+                }
                 difficultyLevel = request.DifficultyLevel?.Trim().ToLowerInvariant();
-                if (difficultyLevel is not ("beginner" or "intermediate" or "advanced"))
+                if (!LearningService.IsValidLegacyDifficulty(difficultyLevel ?? string.Empty))
                 {
                     return Results.ValidationProblem(new Dictionary<string, string[]>
                     {
@@ -815,6 +960,24 @@ public static class LearningEndpoints
                 }
 
                 targetKey = $"difficulty:{difficultyLevel}";
+            }
+            else if (bmType == BookmarkTypes.Section)
+            {
+                if (isUniversal)
+                {
+                    difficultyLevel = string.Empty;
+                }
+                else
+                {
+                    difficultyLevel = request.DifficultyLevel?.Trim().ToLowerInvariant();
+                    if (!LearningService.IsValidLegacyDifficulty(difficultyLevel ?? string.Empty))
+                    {
+                        return Results.ValidationProblem(new Dictionary<string, string[]>
+                        {
+                            ["difficultyLevel"] = ["Difficulty level must be beginner, intermediate, or advanced."]
+                        });
+                    }
+                }
             }
 
             if (bmType == BookmarkTypes.Section)
@@ -833,19 +996,6 @@ public static class LearningEndpoints
                 targetKey = $"section:{difficultyLevel}:{sectionId}";
                 if (targetKey.Length > 200) targetKey = targetKey[..200];
             }
-
-            var topic = await dbContext.CatalogNodes
-                .AsNoTracking()
-                .Where(n => n.Id == topicId && n.NodeType == CatalogNodeTypes.Topic)
-                .Select(n => new { n.Id, n.Name, n.CategoryId, n.LearningTrack, n.ModuleName, n.IsArchived, n.IsActiveLibrary })
-                .FirstOrDefaultAsync(cancellationToken);
-            if (topic is null) return Results.NotFound();
-
-            var activeLesson = await dbContext.Lessons
-                .AsNoTracking()
-                .Where(l => l.TopicId == topicId && l.Status == LessonStatuses.Published && l.IsActivePublished)
-                .Select(l => new { l.Revision, l.DocumentJson })
-                .FirstOrDefaultAsync(cancellationToken);
 
             var isAvailable = activeLesson is not null && topic.IsActiveLibrary && !topic.IsArchived;
             string? hierarchyPath = string.IsNullOrWhiteSpace(request.HierarchyPath)
