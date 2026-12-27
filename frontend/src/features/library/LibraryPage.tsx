@@ -23,6 +23,7 @@ import type {
   PagedResponse,
 } from '../../types';
 import { EmptyState, ErrorState, LoadingState } from '../../components/SharedUI';
+import { ProgressBar } from '../../components/DashboardWidgets';
 import { SearchBar } from '../../components/CatalogTree';
 import '../../components/library/library.css';
 
@@ -429,12 +430,27 @@ export function LibraryPage() {
                         <Clock size={13} /> {topic.estimatedMinutes} min
                       </span>
                     ) : null}
-                    {topic.availableLevels.length > 0 ? (
+                    {!topic.isUniversal && topic.availableLevels.length > 0 ? (
                       <span className="topic-meta-item">
                         {topic.availableLevels.map((l) => LEVEL_SHORT[l]).join(' · ')}
                       </span>
                     ) : null}
                   </div>
+
+                  {topic.totalSections && topic.totalSections > 0 && (topic.completedSections ?? 0) > 0 ? (
+                    <div style={{ marginTop: '0.6rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', marginBottom: '0.25rem', color: 'var(--color-text-secondary)' }}>
+                        <span>{topic.completedSections} of {topic.totalSections} sections</span>
+                        <span className="tabular-nums">{topic.progressPercent ?? 0}%</span>
+                      </div>
+                      <ProgressBar
+                        value={topic.progressPercent ?? 0}
+                        tone={topic.isMastered ? 'success' : 'mint'}
+                        size="sm"
+                        label="Topic section progress"
+                      />
+                    </div>
+                  ) : null}
 
                   {topic.tags.length > 0 ? (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: '0.55rem' }}>

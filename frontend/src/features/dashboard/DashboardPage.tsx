@@ -133,48 +133,63 @@ export function DashboardPage() {
       <div className="bento-grid-main">
         <BentoCard className="span-7 continue-card" tone="peach">
           {dashboard?.continueLearning ? (
-            <>
-              <div className="continue-top">
-                <div>
-                  <span className="badge badge-lavender">Continue Learning</span>
-                  <h2>{dashboard.continueLearning.topicTitle}</h2>
-                  <p className="continue-desc">
-                    {dashboard.continueLearning.trackName
-                      ? `${dashboard.continueLearning.trackName}${dashboard.continueLearning.moduleName ? ` · ${dashboard.continueLearning.moduleName}` : ''}`
-                      : 'Resume where you left off.'}
-                    {dashboard.continueLearning.difficultyLevel
-                      ? ` (${dashboard.continueLearning.difficultyLevel})`
-                      : ''}
-                  </p>
-                </div>
-                <span className="badge badge-mint">Level {dashboard.level}</span>
-              </div>
+            (() => {
+              const cont = dashboard.continueLearning;
+              const isContUniversal = Boolean(cont.isUniversal || !cont.difficultyLevel);
+              const totalSecs = cont.totalSections ?? 0;
+              const doneSecs = cont.completedSections ?? 0;
+              const topicPct = totalSecs > 0 ? (cont.progressPercent ?? Math.round((doneSecs / totalSecs) * 100)) : 0;
+              const params = new URLSearchParams();
+              if (!isContUniversal && cont.difficultyLevel) {
+                params.set('level', cont.difficultyLevel);
+              }
+              if (cont.lastSectionId && cont.lastSectionId !== '__assessment__') {
+                params.set('section', cont.lastSectionId);
+              }
+              const resumeUrl = `/workspace/${encodeURIComponent(cont.topicId)}${params.toString() ? `?${params.toString()}` : ''}`;
 
-              <div style={{ margin: '0.75rem 0' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '0.3rem' }}>
-                  <span>Level {dashboard.level} Progress</span>
-                  <span>{dashboard.levelProgressPercent}%</span>
-                </div>
-                <ProgressBar value={dashboard.levelProgressPercent} tone="peach" size="sm" label="Level progress" />
-              </div>
+              return (
+                <>
+                  <div className="continue-top">
+                    <div>
+                      <span className="badge badge-lavender">Continue Learning</span>
+                      <h2>{cont.topicTitle}</h2>
+                      <p className="continue-desc">
+                        {cont.trackName
+                          ? `${cont.trackName}${cont.moduleName ? ` · ${cont.moduleName}` : ''}`
+                          : 'Resume where you left off.'}
+                        {!isContUniversal && cont.difficultyLevel ? ` (${cont.difficultyLevel})` : ''}
+                      </p>
+                    </div>
+                    <span className={`badge ${cont.isMastered ? 'badge-success' : 'badge-mint'}`}>
+                      {cont.isMastered ? 'Completed' : totalSecs > 0 ? `${doneSecs}/${totalSecs} Sections` : 'In Progress'}
+                    </span>
+                  </div>
 
-              <div className="continue-footer">
-                <span className="stat-subtext">
-                  Resume your last saved section.
-                </span>
-                <Link
-                  to={
-                    dashboard.continueLearning.difficultyLevel
-                      ? `/workspace/${dashboard.continueLearning.topicId}?level=${encodeURIComponent(dashboard.continueLearning.difficultyLevel)}`
-                      : `/workspace/${dashboard.continueLearning.topicId}`
-                  }
-                  className="btn btn-peach"
-                >
-                  <Play size={15} />
-                  Resume Lesson
-                </Link>
-              </div>
-            </>
+                  {totalSecs > 0 ? (
+                    <div style={{ margin: '0.75rem 0' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '0.3rem' }}>
+                        <span>
+                          Topic Progress ({doneSecs} of {totalSecs} section{totalSecs === 1 ? '' : 's'})
+                        </span>
+                        <span className="tabular-nums">{topicPct}%</span>
+                      </div>
+                      <ProgressBar value={topicPct} tone="peach" size="sm" label="Topic completion progress" />
+                    </div>
+                  ) : null}
+
+                  <div className="continue-footer">
+                    <span className="stat-subtext">
+                      Resume your last saved section.
+                    </span>
+                    <Link to={resumeUrl} className="btn btn-peach">
+                      <Play size={15} />
+                      Resume Lesson
+                    </Link>
+                  </div>
+                </>
+              );
+            })()
           ) : (
             <>
               <div className="continue-top">

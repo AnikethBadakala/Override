@@ -123,7 +123,7 @@ public static class KnowledgeLibraryEndpoints
             var publishedLessons = await dbContext.Lessons
                 .AsNoTracking()
                 .Where(l => l.Status == LessonStatuses.Published && l.IsActivePublished)
-                .Select(l => new { l.TopicId, l.Revision, l.PublishedAtUtc, l.UpdatedAtUtc, l.DocumentJson })
+                .Select(l => new { l.TopicId, l.Revision, l.SchemaVersion, l.PublishedAtUtc, l.UpdatedAtUtc, l.DocumentJson })
                 .ToListAsync(cancellationToken);
 
             var lessonMap = publishedLessons.ToDictionary(l => l.TopicId, StringComparer.Ordinal);
@@ -168,6 +168,12 @@ public static class KnowledgeLibraryEndpoints
                 })
                 .ToDictionaryAsync(x => x.TopicId, StringComparer.Ordinal, cancellationToken);
 
+            var sectionProgressRows = await dbContext.UserSectionProgress
+                .AsNoTracking()
+                .Where(s => s.UserId == userId.Value && publishedIds.Contains(s.TopicId) && s.IsCompleted)
+                .Select(s => new { s.TopicId, s.DifficultyLevel, s.LessonRevision, s.SectionId })
+                .ToListAsync(cancellationToken);
+
             var bookmarkSet = (await dbContext.Bookmarks
                 .AsNoTracking()
                 .Where(b => b.UserId == userId.Value && publishedIds.Contains(b.TopicId))
@@ -177,6 +183,7 @@ public static class KnowledgeLibraryEndpoints
             var projected = topics.Select(t =>
             {
                 var lesson = lessonMap[t.Id];
+                var isUniversal = LearningService.IsUniversalSchema(lesson.SchemaVersion);
                 var col = t.ParentId is not null && allCollections.TryGetValue(t.ParentId, out var cObj) ? cObj : null;
                 var resolvedCatId = !string.IsNullOrEmpty(t.CategoryId)
                     ? t.CategoryId
@@ -187,9 +194,22 @@ public static class KnowledgeLibraryEndpoints
                 var colName = col?.Name ?? t.ModuleName;
                 var tags = KnowledgeLibraryService.ParseTags(t.TagsJson);
                 var isMastered = masteredSet.Contains(t.Id);
-                var progStatus = isMastered
+
+                var matchingSecIds = sectionProgressRows
+                    .Where(s => string.Equals(s.TopicId, t.Id, StringComparison.Ordinal)
+                                && (isUniversal
+                                    ? s.DifficultyLevel == string.Empty
+                                    : s.LessonRevision == lesson.Revision))
+                    .Select(s => s.SectionId);
+                var (completedSecs, totalSecs, progressPct) = LearningService.ComputeSectionProgress(
+                    lesson.DocumentJson,
+                    isUniversal,
+                    string.Empty,
+                    matchingSecIds);
+
+                var progStatus = isMastered || (isUniversal && totalSecs > 0 && completedSecs >= totalSecs)
                     ? TopicProgressStatuses.Completed
-                    : userProgressRows.TryGetValue(t.Id, out var pr) && (pr.AnyCompleted || pr.AnyInProgress)
+                    : (completedSecs > 0 || (userProgressRows.TryGetValue(t.Id, out var pr) && (pr.AnyCompleted || pr.AnyInProgress)))
                         ? TopicProgressStatuses.InProgress
                         : TopicProgressStatuses.NotStarted;
 
@@ -203,7 +223,7 @@ public static class KnowledgeLibraryEndpoints
                     CollectionName: colName,
                     Tags: tags,
                     DisplayOrder: t.DisplayOrder,
-                    AvailableLevels: LessonService.ExtractLevels(lesson.DocumentJson),
+                    AvailableLevels: isUniversal ? [] : LessonService.ExtractLevels(lesson.DocumentJson),
                     EstimatedMinutes: LessonService.ExtractEstimatedMinutes(lesson.DocumentJson),
                     PublishedRevision: lesson.Revision,
                     ProgressStatus: progStatus,
@@ -211,7 +231,11 @@ public static class KnowledgeLibraryEndpoints
                     IsBookmarked: bookmarkSet.Contains(t.Id),
                     CreatedAtUtc: t.CreatedAtUtc,
                     UpdatedAtUtc: lesson.PublishedAtUtc ?? t.UpdatedAtUtc,
-                    TopicScope: t.TopicScope);
+                    TopicScope: t.TopicScope,
+                    CompletedSections: completedSecs,
+                    TotalSections: totalSecs,
+                    ProgressPercent: progressPct,
+                    IsUniversal: isUniversal);
             });
 
             if (!string.IsNullOrWhiteSpace(categoryId))
@@ -1613,7 +1637,11 @@ public sealed record LibraryTopicCardDto(
     bool IsBookmarked,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    string? TopicScope = null);
+    string? TopicScope = null,
+    int CompletedSections = 0,
+    int TotalSections = 0,
+    int ProgressPercent = 0,
+    bool IsUniversal = false);
 
 public sealed record AdminCategoryDto(
     string Id,

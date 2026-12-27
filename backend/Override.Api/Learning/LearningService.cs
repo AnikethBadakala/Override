@@ -124,6 +124,73 @@ public static class LearningService
     }
 
     /// <summary>
+    /// Computes consistent section-based progress across Dashboard, Library, My Learning, Bookmarks, and Workspace.
+    /// Uses unique leaf section IDs from LessonHierarchy so parent/child nodes are never double-counted.
+    /// </summary>
+    public static (int CompletedSections, int TotalSections, int ProgressPercent) ComputeSectionProgress(
+        string documentJson,
+        bool isUniversal,
+        string difficultyLevel,
+        IEnumerable<string> completedSectionIds)
+    {
+        try
+        {
+            var doneSet = completedSectionIds
+                .Where(id => !string.IsNullOrWhiteSpace(id) && !IsObjectiveKey(id))
+                .ToHashSet(StringComparer.Ordinal);
+
+            using var doc = JsonDocument.Parse(documentJson);
+            var root = doc.RootElement;
+
+            var activeIds = new HashSet<string>(StringComparer.Ordinal);
+            if (isUniversal
+                || !root.TryGetProperty("levels", out var levelsEl)
+                || levelsEl.ValueKind != JsonValueKind.Array)
+            {
+                foreach (var sec in Override.Api.Lessons.LessonHierarchy.FlattenLevelSections(root))
+                {
+                    activeIds.Add(sec.SectionId);
+                }
+            }
+            else if (!string.IsNullOrEmpty(difficultyLevel))
+            {
+                foreach (var lvl in levelsEl.EnumerateArray())
+                {
+                    if (lvl.ValueKind != JsonValueKind.Object) continue;
+                    var lvlName = lvl.TryGetProperty("level", out var lp) ? lp.GetString() : null;
+                    if (!string.Equals(lvlName, difficultyLevel, StringComparison.OrdinalIgnoreCase)) continue;
+                    foreach (var sec in Override.Api.Lessons.LessonHierarchy.FlattenLevelSections(lvl))
+                    {
+                        activeIds.Add(sec.SectionId);
+                    }
+                    break;
+                }
+            }
+            else
+            {
+                foreach (var lvl in levelsEl.EnumerateArray())
+                {
+                    if (lvl.ValueKind != JsonValueKind.Object) continue;
+                    foreach (var sec in Override.Api.Lessons.LessonHierarchy.FlattenLevelSections(lvl))
+                    {
+                        activeIds.Add(sec.SectionId);
+                    }
+                }
+            }
+
+            var total = activeIds.Count;
+            if (total == 0) return (0, 0, 0);
+            var completed = activeIds.Count(doneSet.Contains);
+            var pct = Math.Clamp((int)Math.Round(completed * 100.0 / total), 0, 100);
+            return (completed, total, pct);
+        }
+        catch
+        {
+            return (0, 0, 0);
+        }
+    }
+
+    /// <summary>
     /// Awards XP idempotently using the unique IdempotencyKey index.
     /// Returns true if XP was newly awarded, false if the key already existed.
     /// </summary>
@@ -1028,7 +1095,11 @@ public sealed record TopicProgressSummaryDto(
     bool NeedsRevision,
     bool IsMastered,
     DateTimeOffset? LastCompletedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    int CompletedSections = 0,
+    int TotalSections = 0,
+    int ProgressPercent = 0,
+    bool IsUniversal = false);
 
 public sealed record TopicProgressDetailDto(
     string TopicId,
@@ -1175,7 +1246,12 @@ public sealed record ContinueLearningDto(
     string DifficultyLevel,
     string? LastSectionId,
     string? TrackName,
-    string? ModuleName);
+    string? ModuleName,
+    int CompletedSections = 0,
+    int TotalSections = 0,
+    int ProgressPercent = 0,
+    bool IsUniversal = false,
+    bool IsMastered = false);
 
 public sealed record DashboardSummaryDto(
     int TotalXp,

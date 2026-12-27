@@ -636,6 +636,10 @@ export interface LibraryTopicCard {
   createdAtUtc: string;
   updatedAtUtc: string;
   topicScope?: TopicScope | null;
+  completedSections?: number;
+  totalSections?: number;
+  progressPercent?: number;
+  isUniversal?: boolean;
 }
 
 export interface AdminCategoryItem {
@@ -710,6 +714,10 @@ export interface AdminTopicItem {
   createdAtUtc: string;
   updatedAtUtc: string;
   topicScope?: TopicScope | null;
+  completedSections?: number;
+  totalSections?: number;
+  progressPercent?: number;
+  isUniversal?: boolean;
 }
 
 export interface DuplicateTopicWarning {
@@ -775,6 +783,10 @@ export interface TopicProgressSummary {
   isMastered: boolean;
   lastCompletedAtUtc: string | null;
   updatedAtUtc: string;
+  completedSections?: number;
+  totalSections?: number;
+  progressPercent?: number;
+  isUniversal?: boolean;
 }
 
 export interface TopicProgressDetail {
@@ -1214,6 +1226,11 @@ export interface ContinueLearningInfo {
   lastSectionId: string | null;
   trackName: string | null;
   moduleName: string | null;
+  completedSections?: number;
+  totalSections?: number;
+  progressPercent?: number;
+  isUniversal?: boolean;
+  isMastered?: boolean;
 }
 
 export interface DashboardSummary {

@@ -344,4 +344,133 @@ public sealed class UniversalProgressCompatibilityTests
             new { difficultyLevel = "", lessonRevision = 1, isCompleted = true });
         Assert.Equal(HttpStatusCode.Forbidden, csrfRes.StatusCode);
     }
+
+    [Fact]
+    public async Task UniversalV3_OneOfThreeSections_ReportsConsistent33Percent_AcrossAllApis()
+    {
+        using var factory = new BackendTestFactory();
+        const string topicId = "OVR-V300000000000003";
+        const string threeSectionDoc = """
+        {
+          "schemaVersion": "3.0",
+          "topicId": "OVR-V300000000000003",
+          "title": "AI Agent Skills",
+          "revision": 1,
+          "sections": [
+            { "id": "s1", "kind": "what", "title": "Intro", "blocks": [{ "id": "b1", "type": "markdown", "text": "Intro" }] },
+            { "id": "s2", "kind": "how", "title": "Tools", "blocks": [{ "id": "b2", "type": "markdown", "text": "Tools" }] },
+            { "id": "s3", "kind": "summary", "title": "Summary", "blocks": [{ "id": "b3", "type": "markdown", "text": "Summary" }] }
+          ]
+        }
+        """;
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<OverrideDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            db.CatalogNodes.Add(new CatalogNode
+            {
+                Id = topicId,
+                NodeType = CatalogNodeTypes.Topic,
+                Sequence = "003",
+                Name = "AI Agent Skills",
+                LearningTrack = "AI",
+                ModuleName = "Agents",
+                IsActiveLibrary = true,
+                IsArchived = false,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            });
+            db.Lessons.Add(new Lesson
+            {
+                Id = Guid.NewGuid(),
+                TopicId = topicId,
+                Revision = 1,
+                Title = "AI Agent Skills",
+                SchemaVersion = "3.0",
+                Status = LessonStatuses.Published,
+                IsActivePublished = true,
+                DocumentJson = threeSectionDoc,
+                ContentHash = "hash-agent-skills-1",
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var client = await CreateLearnerClientAsync(factory);
+
+        // Complete 1 of 3 sections and save position
+        var toggleRes = await client.PutAsJsonAsync(
+            $"/api/learning/progress/{topicId}/sections/s1",
+            new { difficultyLevel = "", lessonRevision = 1, isCompleted = true });
+        Assert.Equal(HttpStatusCode.OK, toggleRes.StatusCode);
+
+        var posRes = await client.PutAsJsonAsync(
+            $"/api/learning/progress/{topicId}/position",
+            new { difficultyLevel = "", lessonRevision = 1, sectionId = "s1" });
+        Assert.Equal(HttpStatusCode.NoContent, posRes.StatusCode);
+
+        // Workspace progress endpoint: 1/3 = 33%
+        var wsRes = await client.GetFromJsonAsync<JsonElement>($"/api/learning/progress/{topicId}");
+        Assert.Equal(1, wsRes.GetProperty("hierarchyProgress").GetProperty("completedSections").GetInt32());
+        Assert.Equal(3, wsRes.GetProperty("hierarchyProgress").GetProperty("totalSections").GetInt32());
+        Assert.Equal(33, wsRes.GetProperty("hierarchyProgress").GetProperty("progressPercent").GetInt32());
+
+        // Dashboard continueLearning: 1/3 = 33%, universal, empty difficultyLevel
+        var dashRes = await client.GetFromJsonAsync<JsonElement>("/api/learning/dashboard");
+        var cont = dashRes.GetProperty("continueLearning");
+        Assert.Equal(topicId, cont.GetProperty("topicId").GetString());
+        Assert.Equal("", cont.GetProperty("difficultyLevel").GetString());
+        Assert.True(cont.GetProperty("isUniversal").GetBoolean());
+        Assert.Equal(1, cont.GetProperty("completedSections").GetInt32());
+        Assert.Equal(3, cont.GetProperty("totalSections").GetInt32());
+        Assert.Equal(33, cont.GetProperty("progressPercent").GetInt32());
+
+        // My Learning progress list: 1/3 = 33%, universal, empty difficultyLevel
+        var myProgRes = await client.GetFromJsonAsync<JsonElement>("/api/learning/progress");
+        var row = myProgRes.EnumerateArray().First(x => x.GetProperty("topicId").GetString() == topicId);
+        Assert.Equal("", row.GetProperty("difficultyLevel").GetString());
+        Assert.True(row.GetProperty("isUniversal").GetBoolean());
+        Assert.Equal(1, row.GetProperty("completedSections").GetInt32());
+        Assert.Equal(3, row.GetProperty("totalSections").GetInt32());
+        Assert.Equal(33, row.GetProperty("progressPercent").GetInt32());
+
+        // Library topics list: 1/3 = 33%, universal, no difficulty levels
+        var libRes = await client.GetFromJsonAsync<JsonElement>("/api/library/topics");
+        var card = libRes.GetProperty("items").EnumerateArray().First(x => x.GetProperty("id").GetString() == topicId);
+        Assert.True(card.GetProperty("isUniversal").GetBoolean());
+        Assert.Equal(0, card.GetProperty("availableLevels").GetArrayLength());
+        Assert.Equal(1, card.GetProperty("completedSections").GetInt32());
+        Assert.Equal(3, card.GetProperty("totalSections").GetInt32());
+        Assert.Equal(33, card.GetProperty("progressPercent").GetInt32());
+
+        // Complete remaining 2 sections -> 100% Completed & Mastered across all APIs
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(
+            $"/api/learning/progress/{topicId}/sections/s2",
+            new { difficultyLevel = "", lessonRevision = 1, isCompleted = true })).StatusCode);
+        var lastRes = await client.PutAsJsonAsync(
+            $"/api/learning/progress/{topicId}/sections/s3",
+            new { difficultyLevel = "", lessonRevision = 1, isCompleted = true });
+        Assert.Equal(HttpStatusCode.OK, lastRes.StatusCode);
+        var lastBody = await lastRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(lastBody.GetProperty("topicMasteredNow").GetBoolean());
+
+        var dashDone = await client.GetFromJsonAsync<JsonElement>("/api/learning/dashboard");
+        Assert.Equal(100, dashDone.GetProperty("overallProgressPercent").GetInt32());
+        Assert.Equal(100, dashDone.GetProperty("continueLearning").GetProperty("progressPercent").GetInt32());
+        Assert.True(dashDone.GetProperty("continueLearning").GetProperty("isMastered").GetBoolean());
+
+        var myDone = (await client.GetFromJsonAsync<JsonElement>("/api/learning/progress"))
+            .EnumerateArray().First(x => x.GetProperty("topicId").GetString() == topicId);
+        Assert.Equal(100, myDone.GetProperty("progressPercent").GetInt32());
+        Assert.Equal("Completed", myDone.GetProperty("status").GetString());
+        Assert.True(myDone.GetProperty("isMastered").GetBoolean());
+
+        var libDone = (await client.GetFromJsonAsync<JsonElement>("/api/library/topics"))
+            .GetProperty("items").EnumerateArray().First(x => x.GetProperty("id").GetString() == topicId);
+        Assert.Equal(100, libDone.GetProperty("progressPercent").GetInt32());
+        Assert.Equal("Completed", libDone.GetProperty("progressStatus").GetString());
+        Assert.True(libDone.GetProperty("isMastered").GetBoolean());
+    }
 }

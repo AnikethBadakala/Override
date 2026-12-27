@@ -181,33 +181,58 @@ export function MyLearningPage() {
             />
           ) : (
             <div className="revision-list">
-              {progressItems.map((item) => (
-                <div key={`${item.topicId}-${item.difficultyLevel}`} className="revision-item">
-                  <div className="revision-info">
-                    <strong>{item.topicTitle}</strong>
-                    <span>
-                      {item.difficultyLevel ? `${item.difficultyLevel} · ` : ''}Rev {item.lessonRevision}
-                      {item.trackName ? ` · ${item.trackName}` : ''}
-                    </span>
+              {progressItems.map((item) => {
+                const isUniv = Boolean(item.isUniversal || !item.difficultyLevel);
+                const totalSecs = item.totalSections ?? 0;
+                const doneSecs = item.completedSections ?? 0;
+                const pct =
+                  totalSecs > 0
+                    ? (item.progressPercent ?? Math.round((doneSecs / totalSecs) * 100))
+                    : item.status === 'Completed' || item.isMastered
+                      ? 100
+                      : 0;
+                const openUrl =
+                  !isUniv && item.difficultyLevel
+                    ? `/workspace/${item.topicId}?level=${encodeURIComponent(item.difficultyLevel)}`
+                    : `/workspace/${item.topicId}`;
+
+                return (
+                  <div
+                    key={`${item.topicId}-${item.difficultyLevel}`}
+                    className="revision-item"
+                    style={{ flexDirection: 'column', alignItems: 'stretch', gap: '0.5rem' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <div className="revision-info">
+                        <strong>{item.topicTitle}</strong>
+                        <span>
+                          {!isUniv && item.difficultyLevel ? `${item.difficultyLevel} · ` : ''}Rev {item.lessonRevision}
+                          {item.trackName ? ` · ${item.trackName}` : ''}
+                          {totalSecs > 0 ? ` · ${doneSecs} of ${totalSecs} section${totalSecs === 1 ? '' : 's'}` : ''}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                        {item.isMastered ? <span className="badge badge-success">Mastered</span> : null}
+                        <span className={`badge ${item.status === 'Completed' ? 'badge-success' : 'badge-peach'}`}>
+                          {item.status}
+                        </span>
+                        <Link to={openUrl} className="badge badge-lavender">
+                          Open
+                        </Link>
+                      </div>
+                    </div>
+                    {totalSecs > 0 ? (
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', marginBottom: '0.25rem', color: 'var(--color-text-secondary)' }}>
+                          <span>{doneSecs} / {totalSecs} sections</span>
+                          <span className="tabular-nums">{pct}%</span>
+                        </div>
+                        <ProgressBar value={pct} tone={pct === 100 ? 'success' : 'mint'} size="sm" label="Topic section progress" />
+                      </div>
+                    ) : null}
                   </div>
-                  <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                    {item.isMastered ? <span className="badge badge-success">Mastered</span> : null}
-                    <span className={`badge ${item.status === 'Completed' ? 'badge-success' : 'badge-peach'}`}>
-                      {item.status}
-                    </span>
-                    <Link
-                      to={
-                        item.difficultyLevel
-                          ? `/workspace/${item.topicId}?level=${encodeURIComponent(item.difficultyLevel)}`
-                          : `/workspace/${item.topicId}`
-                      }
-                      className="badge badge-lavender"
-                    >
-                      Open
-                    </Link>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

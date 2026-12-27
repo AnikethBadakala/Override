@@ -23,12 +23,13 @@ public static class LearningEndpoints
 
             var masteredSet = await LearningService.GetMasteredTopicIdsAsync(dbContext, userId.Value, cancellationToken);
 
-            var rows = await (
+            var rawRows = await (
                 from p in dbContext.UserTopicProgress.AsNoTracking()
                 join t in dbContext.CatalogNodes.AsNoTracking() on p.TopicId equals t.Id
                 where p.UserId == userId.Value
                 orderby p.UpdatedAtUtc descending
-                select new TopicProgressSummaryDto(
+                select new
+                {
                     p.TopicId,
                     t.Name,
                     t.LearningTrack,
@@ -37,10 +38,79 @@ public static class LearningEndpoints
                     p.LessonRevision,
                     p.Status,
                     p.NeedsRevision,
-                    masteredSet.Contains(p.TopicId),
                     p.LastCompletedAtUtc,
-                    p.UpdatedAtUtc)
+                    p.UpdatedAtUtc
+                }
             ).ToListAsync(cancellationToken);
+
+            var topicIds = rawRows.Select(r => r.TopicId).Distinct(StringComparer.Ordinal).ToList();
+            var activeLessons = topicIds.Count == 0
+                ? []
+                : await dbContext.Lessons
+                    .AsNoTracking()
+                    .Where(l => topicIds.Contains(l.TopicId) && l.Status == LessonStatuses.Published && l.IsActivePublished)
+                    .Select(l => new { l.TopicId, l.Revision, l.SchemaVersion, l.DocumentJson })
+                    .ToListAsync(cancellationToken);
+            var lessonMap = activeLessons.ToDictionary(l => l.TopicId, StringComparer.Ordinal);
+
+            var sectionProgressRows = topicIds.Count == 0
+                ? []
+                : await dbContext.UserSectionProgress
+                    .AsNoTracking()
+                    .Where(s => s.UserId == userId.Value && topicIds.Contains(s.TopicId) && s.IsCompleted)
+                    .Select(s => new { s.TopicId, s.DifficultyLevel, s.LessonRevision, s.SectionId })
+                    .ToListAsync(cancellationToken);
+
+            var rows = rawRows.Select(p =>
+            {
+                var hasLesson = lessonMap.TryGetValue(p.TopicId, out var lesson);
+                var isUniversal = hasLesson && LearningService.IsUniversalSchema(lesson!.SchemaVersion);
+                var isMastered = masteredSet.Contains(p.TopicId);
+
+                int completedSecs = 0;
+                int totalSecs = 0;
+                int pct = 0;
+                if (hasLesson)
+                {
+                    var matchingIds = sectionProgressRows
+                        .Where(s =>
+                            string.Equals(s.TopicId, p.TopicId, StringComparison.Ordinal)
+                            && string.Equals(s.DifficultyLevel, isUniversal ? string.Empty : p.DifficultyLevel, StringComparison.OrdinalIgnoreCase)
+                            && (isUniversal || s.LessonRevision == lesson!.Revision))
+                        .Select(s => s.SectionId);
+                    (completedSecs, totalSecs, pct) = LearningService.ComputeSectionProgress(
+                        lesson!.DocumentJson,
+                        isUniversal,
+                        isUniversal ? string.Empty : p.DifficultyLevel,
+                        matchingIds);
+                }
+
+                var effectiveStatus = isUniversal && totalSecs > 0 && completedSecs >= totalSecs
+                    ? TopicProgressStatuses.Completed
+                    : p.Status;
+
+                if (effectiveStatus == TopicProgressStatuses.Completed && isMastered && totalSecs == 0)
+                {
+                    pct = 100;
+                }
+
+                return new TopicProgressSummaryDto(
+                    p.TopicId,
+                    p.Name,
+                    p.LearningTrack,
+                    p.ModuleName,
+                    isUniversal ? string.Empty : p.DifficultyLevel,
+                    hasLesson ? lesson!.Revision : p.LessonRevision,
+                    effectiveStatus,
+                    p.NeedsRevision,
+                    isMastered,
+                    p.LastCompletedAtUtc,
+                    p.UpdatedAtUtc,
+                    CompletedSections: completedSecs,
+                    TotalSections: totalSecs,
+                    ProgressPercent: pct,
+                    IsUniversal: isUniversal);
+            }).ToList();
 
             return Results.Ok(rows);
         }).RequireAuthorization(AuthPolicies.AuthenticatedUser)
@@ -1713,9 +1783,51 @@ public static class LearningEndpoints
 
                 if (topicMeta is not null)
                 {
+                    var activeLessonForCont = await dbContext.Lessons
+                        .AsNoTracking()
+                        .Where(l => l.TopicId == topicMeta.Id && l.Status == LessonStatuses.Published && l.IsActivePublished)
+                        .Select(l => new { l.Revision, l.SchemaVersion, l.DocumentJson })
+                        .FirstOrDefaultAsync(cancellationToken);
+
+                    var contIsUniversal = activeLessonForCont is not null
+                                          && LearningService.IsUniversalSchema(activeLessonForCont.SchemaVersion);
+                    var contDifficulty = contIsUniversal ? string.Empty : parsedPos.Value.Difficulty;
+                    var contCompleted = 0;
+                    var contTotal = 0;
+                    var contPct = 0;
+
+                    if (activeLessonForCont is not null)
+                    {
+                        var secQuery = dbContext.UserSectionProgress
+                            .AsNoTracking()
+                            .Where(s => s.UserId == userId.Value
+                                        && s.TopicId == topicMeta.Id
+                                        && s.DifficultyLevel == contDifficulty
+                                        && s.IsCompleted);
+                        if (!contIsUniversal)
+                        {
+                            secQuery = secQuery.Where(s => s.LessonRevision == activeLessonForCont.Revision);
+                        }
+                        var doneIds = await secQuery.Select(s => s.SectionId).Distinct().ToListAsync(cancellationToken);
+                        (contCompleted, contTotal, contPct) = LearningService.ComputeSectionProgress(
+                            activeLessonForCont.DocumentJson,
+                            contIsUniversal,
+                            contDifficulty,
+                            doneIds);
+                    }
+
                     continueLearning = new ContinueLearningDto(
-                        topicMeta.Id, topicMeta.Name, parsedPos.Value.Difficulty,
-                        parsedPos.Value.SectionId, topicMeta.LearningTrack, topicMeta.ModuleName);
+                        topicMeta.Id,
+                        topicMeta.Name,
+                        contDifficulty,
+                        parsedPos.Value.SectionId,
+                        topicMeta.LearningTrack,
+                        topicMeta.ModuleName,
+                        CompletedSections: contCompleted,
+                        TotalSections: contTotal,
+                        ProgressPercent: contPct,
+                        IsUniversal: contIsUniversal,
+                        IsMastered: masteredSet.Contains(topicMeta.Id));
                 }
             }
 
