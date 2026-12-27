@@ -929,12 +929,14 @@ public static class ProjectEndpoints
                     schemaVersion = r.SchemaVersion,
                     status = r.Status,
                     isActivePublished = r.IsActivePublished,
+                    payloadPurged = r.PayloadPurged,
+                    payloadPurgedAtUtc = r.PayloadPurgedAtUtc,
                     publishedAtUtc = r.PublishedAtUtc,
                     createdAtUtc = r.CreatedAtUtc,
                     updatedAtUtc = r.UpdatedAtUtc,
-                    hasSourceMarkdown = srcMd is not null,
-                    sourceMarkdownFileName = srcMd?.FileName,
-                    packages = rPkgs.Where(p => p.PackageKind != ProjectPackageKinds.SourceMarkdown).ToList()
+                    hasSourceMarkdown = !r.PayloadPurged && srcMd is not null,
+                    sourceMarkdownFileName = !r.PayloadPurged ? srcMd?.FileName : null,
+                    packages = r.PayloadPurged ? [] : rPkgs.Where(p => p.PackageKind != ProjectPackageKinds.SourceMarkdown).ToList()
                 };
             }));
         }).RequireAuthorization(AuthPolicies.AdminOnly)
@@ -946,6 +948,17 @@ public static class ProjectEndpoints
             OverrideDbContext dbContext,
             CancellationToken cancellationToken) =>
         {
+            var rev = await dbContext.ProjectRevisions
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.Id == revisionId, cancellationToken);
+            if (rev is null) return Results.NotFound();
+            if (rev.PayloadPurged)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status410Gone,
+                    title: "Source Markdown for this superseded revision has been purged.");
+            }
+
             var pkg = await dbContext.ProjectPackages
                 .AsNoTracking()
                 .FirstOrDefaultAsync(p => p.ProjectRevisionId == revisionId && p.PackageKind == ProjectPackageKinds.SourceMarkdown, cancellationToken);
@@ -972,6 +985,12 @@ public static class ProjectEndpoints
                 .AsNoTracking()
                 .FirstOrDefaultAsync(r => r.Id == revisionId, cancellationToken);
             if (rev is null) return Results.NotFound();
+            if (rev.PayloadPurged)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status410Gone,
+                    title: "This superseded revision retains metadata only; its content payload has been purged.");
+            }
 
             using var doc = JsonDocument.Parse(rev.DocumentJson);
             return Results.Ok(new
@@ -982,6 +1001,7 @@ public static class ProjectEndpoints
                 title = rev.Title,
                 status = rev.Status,
                 isActivePublished = rev.IsActivePublished,
+                payloadPurged = rev.PayloadPurged,
                 document = doc.RootElement.Clone()
             });
         }).RequireAuthorization(AuthPolicies.AdminOnly)
@@ -1311,6 +1331,12 @@ public static class ProjectEndpoints
                 .Include(r => r.Project)
                 .FirstOrDefaultAsync(r => r.Id == revisionId, cancellationToken);
             if (rev is null) return Results.NotFound();
+            if (rev.PayloadPurged)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Cannot publish a superseded revision whose content payload has been purged.");
+            }
 
             // Source code ZIP packages are optional: allow guide-only, single-language ZIP, or both ZIPs.
 
@@ -1318,17 +1344,26 @@ public static class ProjectEndpoints
             await using var tx = isRelational ? await dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
             try
             {
+                var now = DateTimeOffset.UtcNow;
                 var otherPublished = await dbContext.ProjectRevisions
                     .Where(r => r.ProjectId == rev.ProjectId && r.Id != rev.Id && r.IsActivePublished)
                     .ToListAsync(cancellationToken);
+
                 foreach (var old in otherPublished)
                 {
                     old.IsActivePublished = false;
                 }
 
-                var now = DateTimeOffset.UtcNow;
+                // Flush deactivation first so PostgreSQL's unique partial index never collides mid-update.
+                if (otherPublished.Count > 0)
+                {
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+
                 rev.Status = ProjectStatuses.Published;
                 rev.IsActivePublished = true;
+                rev.PayloadPurged = false;
+                rev.PayloadPurgedAtUtc = null;
                 rev.PublishedByUserId = adminUserId.Value;
                 rev.PublishedAtUtc = now;
                 rev.UpdatedAtUtc = now;
@@ -1337,12 +1372,35 @@ public static class ProjectEndpoints
                 rev.Project.ContentDeletedAtUtc = null;
                 rev.Project.UpdatedAtUtc = now;
 
+                // Save active replacement BEFORE purging superseded payloads so failure never loses active content.
+                await dbContext.SaveChangesAsync(cancellationToken);
+
+                // Purge superseded published revisions for this project (metadata-only retention).
+                var cleanup = await ProjectService.PurgeSupersededProjectPayloadsAsync(
+                    dbContext, rev.ProjectId, cancellationToken, useExistingTransaction: true);
+
                 ContentLifecycleEndpoints.AddAuditLog(dbContext, adminUserId.Value, "PublishProject", "Project",
-                    rev.ProjectId, rev.Title, rev.Revision, "Succeeded", null, null);
+                    rev.ProjectId, rev.Title, rev.Revision, "Succeeded", null,
+                    new
+                    {
+                        purgedRevisions = cleanup.PurgedRevisionCount,
+                        purgedPackages = cleanup.PurgedPackageCount,
+                        logicalBytesRemoved = cleanup.LogicalBytesRemoved
+                    });
 
                 await dbContext.SaveChangesAsync(cancellationToken);
                 if (tx is not null) await tx.CommitAsync(cancellationToken);
-                return Results.Ok(new { id = rev.Id, projectId = rev.ProjectId, revision = rev.Revision, status = rev.Status, isActivePublished = true });
+                return Results.Ok(new
+                {
+                    id = rev.Id,
+                    projectId = rev.ProjectId,
+                    revision = rev.Revision,
+                    status = rev.Status,
+                    isActivePublished = true,
+                    purgedRevisions = cleanup.PurgedRevisionCount,
+                    purgedPackages = cleanup.PurgedPackageCount,
+                    logicalBytesRemoved = cleanup.LogicalBytesRemoved
+                });
             }
             catch
             {
@@ -1389,6 +1447,12 @@ public static class ProjectEndpoints
             var sourceRev = await dbContext.ProjectRevisions.AsNoTracking()
                 .FirstOrDefaultAsync(r => r.Id == revisionId, cancellationToken);
             if (sourceRev is null) return Results.NotFound();
+            if (sourceRev.PayloadPurged)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "Purged metadata-only revisions cannot be restored.");
+            }
 
             var maxRev = await dbContext.ProjectRevisions.AsNoTracking()
                 .Where(r => r.ProjectId == sourceRev.ProjectId)

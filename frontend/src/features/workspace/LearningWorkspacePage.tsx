@@ -169,12 +169,16 @@ export function LearningWorkspacePage() {
       setNotes(notesRes);
 
       const requestedLevel = searchParamsRef.current.get('level') as DifficultyLevel | null;
-      const available = data.document.levels.map((l) => l.level);
-      const initialLevel =
-        requestedLevel && available.includes(requestedLevel)
-          ? requestedLevel
-          : (available[0] ?? 'beginner');
-      setSelectedLevel(initialLevel);
+      if (data.document.schemaVersion === '3.0') {
+        setSelectedLevel('' as DifficultyLevel);
+      } else {
+        const available = data.document.levels.map((l) => l.level);
+        const initialLevel =
+          requestedLevel && available.includes(requestedLevel)
+            ? requestedLevel
+            : (available[0] ?? 'beginner');
+        setSelectedLevel(initialLevel);
+      }
     } catch (err) {
       if (signal?.aborted) return;
       if (err instanceof ApiError && err.status === 404) {
@@ -198,16 +202,34 @@ export function LearningWorkspacePage() {
   }, [loadLesson]);
 
   const lesson = lessonResponse?.document ?? null;
+  const isUniversalLesson = lesson?.schemaVersion === '3.0';
 
   const availableLevels = useMemo(
-    () => lesson?.levels.map((l) => l.level) ?? [],
-    [lesson],
+    () => (isUniversalLesson ? [] : (lesson?.levels?.map((l) => l.level) ?? [])),
+    [lesson, isUniversalLesson],
   );
 
   const currentLevelData = useMemo(() => {
-    if (!lesson || lesson.levels.length === 0) return null;
+    if (!lesson) return null;
+    if (isUniversalLesson) {
+      const universalDoc = lesson as unknown as {
+        estimatedMinutes?: number;
+        sections?: typeof lesson.levels[0]['sections'];
+        chapters?: typeof lesson.levels[0]['chapters'];
+        assessment?: typeof lesson.levels[0]['assessment'];
+      };
+      return {
+        level: '' as DifficultyLevel,
+        objectives: [],
+        estimatedMinutes: universalDoc.estimatedMinutes ?? 0,
+        sections: universalDoc.sections ?? [],
+        chapters: universalDoc.chapters ?? [],
+        assessment: universalDoc.assessment,
+      };
+    }
+    if (!lesson.levels || lesson.levels.length === 0) return null;
     return lesson.levels.find((l) => l.level === selectedLevel) ?? lesson.levels[0];
-  }, [lesson, selectedLevel]);
+  }, [lesson, selectedLevel, isUniversalLesson]);
 
   const flattenedSections = useMemo(
     () => flattenLevelSections(currentLevelData),
@@ -926,12 +948,16 @@ export function LearningWorkspacePage() {
           <div className="workspace-header-meta">
             <span className="badge badge-lavender">Rev {lessonResponse.revision}</span>
             {isMastered ? <span className="badge badge-success">Mastered</span> : null}
-            <span className="topic-meta-item">
-              <Clock size={13} /> {currentLevelData.estimatedMinutes} min
-            </span>
-            <span className="badge badge-neutral">
-              {LEVEL_EXPERIENCE_LABELS[selectedLevel]}
-            </span>
+            {currentLevelData.estimatedMinutes > 0 ? (
+              <span className="topic-meta-item">
+                <Clock size={13} /> {currentLevelData.estimatedMinutes} min
+              </span>
+            ) : null}
+            {!isUniversalLesson && LEVEL_EXPERIENCE_LABELS[selectedLevel] ? (
+              <span className="badge badge-neutral">
+                {LEVEL_EXPERIENCE_LABELS[selectedLevel]}
+              </span>
+            ) : null}
           </div>
           <h1>{lesson.title}</h1>
           {lesson.description ? (
@@ -942,36 +968,40 @@ export function LearningWorkspacePage() {
         </div>
 
         <div className="workspace-header-actions">
-          <div className="difficulty-selector" role="tablist" aria-label="Lesson difficulty level">
-            {availableLevels.map((level) => {
-              const active = level === selectedLevel;
-              const passed = passedLevels.has(level);
-              return (
-                <button
-                  key={level}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  title={LEVEL_EXPERIENCE_LABELS[level]}
-                  className={`difficulty-tab ${active ? 'active' : ''}`}
-                  onClick={() => selectLevelWithUrl(level)}
-                >
-                  {LEVEL_LABELS[level]}
-                  {passed ? ' ✓' : ''}
-                </button>
-              );
-            })}
-          </div>
-          <button
-            type="button"
-            className={`btn btn-secondary btn-icon ${difficultyBookmark ? 'bookmarked' : ''}`}
-            disabled={bookmarkBusy}
-            onClick={() => void handleToggleDifficultyBookmark()}
-            aria-label={difficultyBookmark ? `Remove ${LEVEL_LABELS[selectedLevel]} bookmark` : `Bookmark ${LEVEL_LABELS[selectedLevel]} level`}
-            title={difficultyBookmark ? `${LEVEL_LABELS[selectedLevel]} level bookmarked` : `Bookmark ${LEVEL_LABELS[selectedLevel]} level`}
-          >
-            <Bookmark size={15} fill={difficultyBookmark ? 'currentColor' : 'none'} />
-          </button>
+          {!isUniversalLesson && availableLevels.length > 0 ? (
+            <>
+              <div className="difficulty-selector" role="tablist" aria-label="Lesson difficulty level">
+                {availableLevels.map((level) => {
+                  const active = level === selectedLevel;
+                  const passed = passedLevels.has(level);
+                  return (
+                    <button
+                      key={level}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      title={LEVEL_EXPERIENCE_LABELS[level]}
+                      className={`difficulty-tab ${active ? 'active' : ''}`}
+                      onClick={() => selectLevelWithUrl(level)}
+                    >
+                      {LEVEL_LABELS[level]}
+                      {passed ? ' ✓' : ''}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className={`btn btn-secondary btn-icon ${difficultyBookmark ? 'bookmarked' : ''}`}
+                disabled={bookmarkBusy}
+                onClick={() => void handleToggleDifficultyBookmark()}
+                aria-label={difficultyBookmark ? `Remove ${LEVEL_LABELS[selectedLevel]} bookmark` : `Bookmark ${LEVEL_LABELS[selectedLevel]} level`}
+                title={difficultyBookmark ? `${LEVEL_LABELS[selectedLevel]} level bookmarked` : `Bookmark ${LEVEL_LABELS[selectedLevel]} level`}
+              >
+                <Bookmark size={15} fill={difficultyBookmark ? 'currentColor' : 'none'} />
+              </button>
+            </>
+          ) : null}
           <button
             type="button"
             className="btn btn-secondary btn-icon"

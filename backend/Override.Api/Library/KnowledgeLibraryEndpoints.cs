@@ -1277,7 +1277,7 @@ public static class KnowledgeLibraryEndpoints
                         {
                             fileName = file.FileName,
                             valid = false,
-                            errors = new[] { $"File '{file.FileName}' must be a non-empty .json file up to 5 MB." },
+                            errors = new[] { $"File '{file.FileName}' must be a non-empty .md or .json file up to 5 MB." },
                             warnings = Array.Empty<string>(),
                             duplicateWarnings = Array.Empty<DuplicateTopicWarning>(),
                             summary = (V2LessonValidationSummary?)null
@@ -1289,10 +1289,15 @@ public static class KnowledgeLibraryEndpoints
                     using var ms = new MemoryStream();
                     await stream.CopyToAsync(ms, cancellationToken);
 
-                    var validation = await KnowledgeLibraryService.ValidateV2Async(dbContext, ms.ToArray(), targetTopicId, cancellationToken);
+                    var rawBytes = ms.ToArray();
+                    var isMd = KnowledgeMarkdownParser.IsMarkdownFileName(file.FileName);
+                    var validation = isMd
+                        ? await KnowledgeLibraryService.ValidateUniversalMarkdownAsync(dbContext, rawBytes, targetTopicId, cancellationToken)
+                        : await KnowledgeLibraryService.ValidateV2Async(dbContext, rawBytes, targetTopicId, cancellationToken);
                     results.Add(new
                     {
                         fileName = file.FileName,
+                        sourceFormat = isMd ? "markdown" : "json",
                         valid = validation.Valid,
                         errors = validation.Errors,
                         warnings = validation.Warnings,
@@ -1364,11 +1369,13 @@ public static class KnowledgeLibraryEndpoints
 
             foreach (var file in files)
             {
-                if (file.Length == 0 || file.Length > LessonService.MaxLessonBytes || !file.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                var isMd = KnowledgeMarkdownParser.IsMarkdownFileName(file.FileName);
+                var isJson = file.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+                if (file.Length == 0 || file.Length > LessonService.MaxLessonBytes || (!isMd && !isJson))
                 {
                     outcomes.Add(new LessonImportOutcome(
                         file.FileName, ImportStatuses.Failed, null, null, null, null, null,
-                        [$"File '{file.FileName}' must be a non-empty .json file up to 5 MB."],
+                        [$"File '{file.FileName}' must be a non-empty .md or .json file up to 5 MB."],
                         [], "Invalid file type or size."));
                     continue;
                 }
@@ -1377,8 +1384,27 @@ public static class KnowledgeLibraryEndpoints
                 using var ms = new MemoryStream();
                 await stream.CopyToAsync(ms, cancellationToken);
 
+                byte[] payloadBytes;
+                if (isMd)
+                {
+                    var parsed = KnowledgeMarkdownParser.Parse(ms.ToArray());
+                    if (!parsed.IsValid || parsed.CanonicalJson is null)
+                    {
+                        outcomes.Add(new LessonImportOutcome(
+                            file.FileName, ImportStatuses.Failed, null, null, parsed.Title, null, null,
+                            parsed.Errors.Select(e => e.ToString()).ToArray(),
+                            parsed.Warnings, "Universal Tagged Markdown validation failed."));
+                        continue;
+                    }
+                    payloadBytes = System.Text.Encoding.UTF8.GetBytes(parsed.CanonicalJson);
+                }
+                else
+                {
+                    payloadBytes = ms.ToArray();
+                }
+
                 var outcome = await KnowledgeLibraryService.ImportNewTopicV2Async(
-                    dbContext, ms.ToArray(), file.FileName, categoryId, collectionId, confirmDuplicate, adminUserId, cancellationToken);
+                    dbContext, payloadBytes, file.FileName, categoryId, collectionId, confirmDuplicate, adminUserId, cancellationToken);
                 outcomes.Add(outcome);
             }
 
@@ -1413,17 +1439,38 @@ public static class KnowledgeLibraryEndpoints
             {
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Target topicId is required.");
             }
-            if (file is null || file.Length == 0 || file.Length > LessonService.MaxLessonBytes || !file.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            var isMd = file is not null && KnowledgeMarkdownParser.IsMarkdownFileName(file.FileName);
+            var isJson = file is not null && file.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+            if (file is null || file.Length == 0 || file.Length > LessonService.MaxLessonBytes || (!isMd && !isJson))
             {
-                return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "A valid .json file up to 5 MB is required.");
+                return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "A valid .md or .json file up to 5 MB is required.");
             }
 
             await using var stream = file.OpenReadStream();
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms, cancellationToken);
 
+            byte[] payloadBytes;
+            if (isMd)
+            {
+                var parsed = KnowledgeMarkdownParser.Parse(ms.ToArray());
+                if (!parsed.IsValid || parsed.CanonicalJson is null)
+                {
+                    return Results.Json(new LessonImportOutcome(
+                        file.FileName, ImportStatuses.Failed, null, topicId, parsed.Title, null, null,
+                        parsed.Errors.Select(e => e.ToString()).ToArray(),
+                        parsed.Warnings, "Universal Tagged Markdown validation failed."),
+                        statusCode: StatusCodes.Status400BadRequest);
+                }
+                payloadBytes = System.Text.Encoding.UTF8.GetBytes(parsed.CanonicalJson);
+            }
+            else
+            {
+                payloadBytes = ms.ToArray();
+            }
+
             var outcome = await KnowledgeLibraryService.ImportTopicRevisionV2Async(
-                dbContext, ms.ToArray(), file.FileName, topicId, httpContext.User.GetUserId(), cancellationToken);
+                dbContext, payloadBytes, file.FileName, topicId, httpContext.User.GetUserId(), cancellationToken);
 
             var statusCode = outcome.Status switch
             {
@@ -1437,6 +1484,88 @@ public static class KnowledgeLibraryEndpoints
           .DisableAntiforgery()
           .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(30 * 1024 * 1024))
           .WithName("AdminImportTopicRevisionV2");
+
+        // =========================================================
+        // Universal Knowledge Content Generation Prompt Endpoints
+        // =========================================================
+
+        app.MapGet("/api/prompts/knowledge-universal", async (
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var prompt = await UniversalKnowledgePromptService.GetPublishedAsync(dbContext, cancellationToken);
+            return prompt is null ? Results.NotFound() : Results.Ok(prompt);
+        }).RequireAuthorization(AuthPolicies.AuthenticatedUser)
+          .WithName("GetPublishedUniversalKnowledgePrompt");
+
+        app.MapGet("/api/admin/prompts/knowledge-universal", async (
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var detail = await UniversalKnowledgePromptService.AdminGetDetailAsync(dbContext, cancellationToken);
+            return detail is null ? Results.NotFound() : Results.Ok(detail);
+        }).RequireAuthorization(AuthPolicies.AdminOnly)
+          .WithName("AdminGetUniversalKnowledgePrompt");
+
+        app.MapPost("/api/admin/prompts/knowledge-universal/validate", (
+            UniversalKnowledgePromptValidateRequest request) =>
+        {
+            var result = UniversalKnowledgePromptService.ValidateTemplate(request.TemplateContent);
+            return Results.Ok(result);
+        }).RequireAuthorization(AuthPolicies.AdminOnly)
+          .WithName("AdminValidateUniversalKnowledgePrompt");
+
+        app.MapPost("/api/admin/prompts/knowledge-universal/drafts", async (
+            UniversalKnowledgePromptDraftRequest request,
+            HttpContext httpContext,
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var adminUserId = httpContext.User.GetUserId();
+            if (adminUserId is null) return Results.Unauthorized();
+
+            var (ok, status, err, validation, rev) = await UniversalKnowledgePromptService.SaveDraftAsync(
+                dbContext, adminUserId.Value, request.Name, request.Description,
+                request.TemplateContent ?? string.Empty, request.ChangeSummary, cancellationToken);
+            return ok
+                ? Results.Json(new { validation, revision = rev }, statusCode: status)
+                : Results.Json(new { error = err, validation }, statusCode: status);
+        }).RequireAuthorization(AuthPolicies.AdminOnly)
+          .WithName("AdminSaveUniversalKnowledgePromptDraft");
+
+        app.MapPost("/api/admin/prompts/knowledge-universal/revisions/{revisionId:guid}/publish", async (
+            Guid revisionId,
+            HttpContext httpContext,
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var adminUserId = httpContext.User.GetUserId();
+            if (adminUserId is null) return Results.Unauthorized();
+
+            var (ok, status, err, validation) = await UniversalKnowledgePromptService.PublishRevisionAsync(
+                dbContext, adminUserId.Value, revisionId, cancellationToken);
+            return ok
+                ? Results.Ok(new { message = "Universal knowledge generation prompt published.", validation })
+                : Results.Json(new { error = err, validation }, statusCode: status);
+        }).RequireAuthorization(AuthPolicies.AdminOnly)
+          .WithName("AdminPublishUniversalKnowledgePrompt");
+
+        app.MapPost("/api/admin/prompts/knowledge-universal/revisions/{revisionId:guid}/rollback", async (
+            Guid revisionId,
+            HttpContext httpContext,
+            OverrideDbContext dbContext,
+            CancellationToken cancellationToken) =>
+        {
+            var adminUserId = httpContext.User.GetUserId();
+            if (adminUserId is null) return Results.Unauthorized();
+
+            var (ok, status, err, rev) = await UniversalKnowledgePromptService.RollbackRevisionAsync(
+                dbContext, adminUserId.Value, revisionId, cancellationToken);
+            return ok
+                ? Results.Ok(new { message = "Universal knowledge generation prompt rolled back.", revision = rev })
+                : Results.Json(new { error = err }, statusCode: status);
+        }).RequireAuthorization(AuthPolicies.AdminOnly)
+          .WithName("AdminRollbackUniversalKnowledgePrompt");
 
         return app;
     }
@@ -1576,3 +1705,11 @@ public sealed record V2ValidateJsonRequest(
     string? FileName,
     string Content,
     string? TargetTopicId = null);
+
+public sealed record UniversalKnowledgePromptValidateRequest(string? TemplateContent);
+
+public sealed record UniversalKnowledgePromptDraftRequest(
+    string? Name,
+    string? Description,
+    string? TemplateContent,
+    string? ChangeSummary);

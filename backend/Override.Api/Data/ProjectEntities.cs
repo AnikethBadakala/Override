@@ -139,6 +139,11 @@ public sealed class ProjectRevision : IHasTimestamps
     /// <summary>True only for the single active published revision of a project.</summary>
     public bool IsActivePublished { get; set; }
 
+    /// <summary>True when superseded project JSON and unreferenced packages/blobs have been purged, retaining metadata only.</summary>
+    public bool PayloadPurged { get; set; }
+
+    public DateTimeOffset? PayloadPurgedAtUtc { get; set; }
+
     /// <summary>AI Project Lab Schema V1.0 JSON document stored as PostgreSQL jsonb.</summary>
     public string DocumentJson { get; set; } = "{}";
 

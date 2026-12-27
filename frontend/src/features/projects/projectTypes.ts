@@ -247,6 +247,8 @@ export interface AdminProjectRevisionItem {
   schemaVersion: string;
   status: string;
   isActivePublished: boolean;
+  payloadPurged?: boolean;
+  payloadPurgedAtUtc?: string | null;
   publishedAtUtc: string | null;
   createdAtUtc: string;
   updatedAtUtc: string;

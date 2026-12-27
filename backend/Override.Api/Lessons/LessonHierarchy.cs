@@ -443,7 +443,10 @@ public static partial class LessonHierarchy
             using var doc = JsonDocument.Parse(documentJson);
             if (!doc.RootElement.TryGetProperty("levels", out var levelsEl) || levelsEl.ValueKind != JsonValueKind.Array)
             {
-                return (null, null);
+                // Universal Schema V3.0 (root-level sections/chapters, no difficulty levels)
+                var universalSections = FlattenLevelSections(doc.RootElement);
+                var uMatch = universalSections.FirstOrDefault(s => string.Equals(s.SectionId, sectionId, StringComparison.Ordinal));
+                return uMatch is not null ? (uMatch.Title, uMatch.HierarchyPath) : (null, null);
             }
 
             foreach (var lvl in levelsEl.EnumerateArray())
@@ -479,7 +482,7 @@ public static partial class LessonHierarchy
             using var doc = JsonDocument.Parse(documentJson);
             if (!doc.RootElement.TryGetProperty("levels", out var levelsEl) || levelsEl.ValueKind != JsonValueKind.Array)
             {
-                return 0;
+                return FlattenLevelSections(doc.RootElement).Count;
             }
 
             foreach (var lvl in levelsEl.EnumerateArray())

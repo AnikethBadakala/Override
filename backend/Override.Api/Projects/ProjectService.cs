@@ -804,6 +804,129 @@ public static class ProjectService
         }
     }
 
+    /// <summary>
+    /// Safely removes canonical JSON and unreferenced packages/blobs from superseded AI Project Lab revisions
+    /// while retaining metadata rows, active published content, unpublished replacement drafts, and shared blobs.
+    /// Idempotent and repeatable.
+    /// </summary>
+    public static async Task<SupersededProjectPayloadCleanupResult> PurgeSupersededProjectPayloadsAsync(
+        OverrideDbContext dbContext,
+        string? projectId,
+        CancellationToken cancellationToken,
+        bool useExistingTransaction = false)
+    {
+        var supersededQuery = dbContext.ProjectRevisions
+            .Where(r => !r.IsActivePublished && r.Status == ProjectStatuses.Published && !r.PayloadPurged);
+
+        if (!string.IsNullOrWhiteSpace(projectId))
+        {
+            var pid = projectId.Trim();
+            supersededQuery = supersededQuery.Where(r => r.ProjectId == pid);
+        }
+
+        var superseded = await supersededQuery.ToListAsync(cancellationToken);
+
+        var preservedActiveCount = await dbContext.ProjectRevisions.AsNoTracking()
+            .CountAsync(r => r.IsActivePublished && (projectId == null || r.ProjectId == projectId), cancellationToken);
+        var preservedDraftCount = await dbContext.ProjectRevisions.AsNoTracking()
+            .CountAsync(r => r.Status == ProjectStatuses.Draft && !r.IsActivePublished && !r.PayloadPurged && (projectId == null || r.ProjectId == projectId), cancellationToken);
+
+        if (superseded.Count == 0)
+        {
+            return new SupersededProjectPayloadCleanupResult(0, 0, 0, 0, preservedActiveCount, preservedDraftCount);
+        }
+
+        var isRelational = !useExistingTransaction && dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        try
+        {
+            var supersededIds = superseded.Select(r => r.Id).ToHashSet();
+
+            // Checksums still referenced by any active published or unpublished draft revision across all projects
+            var keptRevisionIds = await dbContext.ProjectRevisions.AsNoTracking()
+                .Where(r => (r.IsActivePublished || (r.Status == ProjectStatuses.Draft && !r.PayloadPurged))
+                            && !supersededIds.Contains(r.Id))
+                .Select(r => r.Id)
+                .ToListAsync(cancellationToken);
+
+            var keptChecksums = (await dbContext.ProjectPackages.AsNoTracking()
+                .Where(p => keptRevisionIds.Contains(p.ProjectRevisionId))
+                .Select(p => p.Sha256Checksum)
+                .ToListAsync(cancellationToken))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var obsoletePackages = await dbContext.ProjectPackages
+                .Include(p => p.Blob)
+                .Where(p => supersededIds.Contains(p.ProjectRevisionId))
+                .ToListAsync(cancellationToken);
+
+            long logicalBytesRemoved = 0;
+            var purgedPackageCount = 0;
+
+            foreach (var pkg in obsoletePackages)
+            {
+                if (!string.IsNullOrEmpty(pkg.Sha256Checksum) && keptChecksums.Contains(pkg.Sha256Checksum))
+                {
+                    // Blob checksum is still referenced by an active or draft revision; leave blob intact and skip deleting if shared.
+                    continue;
+                }
+
+                if (pkg.Blob is not null)
+                {
+                    logicalBytesRemoved += pkg.Blob.ContentBytes.LongLength;
+                    dbContext.ProjectPackageBlobs.Remove(pkg.Blob);
+                }
+                else
+                {
+                    logicalBytesRemoved += pkg.SizeBytes;
+                }
+
+                dbContext.ProjectPackages.Remove(pkg);
+                purgedPackageCount++;
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            var affectedProjects = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var rev in superseded)
+            {
+                if (!string.IsNullOrEmpty(rev.DocumentJson) && rev.DocumentJson != "{}")
+                {
+                    logicalBytesRemoved += System.Text.Encoding.UTF8.GetByteCount(rev.DocumentJson);
+                }
+                rev.DocumentJson = "{}";
+                rev.PayloadPurged = true;
+                rev.PayloadPurgedAtUtc = now;
+                rev.UpdatedAtUtc = now;
+                affectedProjects.Add(rev.ProjectId);
+            }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            return new SupersededProjectPayloadCleanupResult(
+                PurgedRevisionCount: superseded.Count,
+                PurgedPackageCount: purgedPackageCount,
+                LogicalBytesRemoved: logicalBytesRemoved,
+                AffectedProjectCount: affectedProjects.Count,
+                PreservedActiveCount: preservedActiveCount,
+                PreservedDraftCount: preservedDraftCount);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
+            throw;
+        }
+    }
+
     private static string? GetString(JsonElement el, string prop)
     {
         if (!el.TryGetProperty(prop, out var val) || val.ValueKind != JsonValueKind.String) return null;
@@ -874,3 +997,11 @@ public sealed record ProjectTaskIndex(
     IReadOnlyList<ProjectTaskRef> RequiredTasks,
     IReadOnlyList<ProjectTaskRef> OptionalTasks,
     IReadOnlyList<ProjectTaskRef> AllTasks);
+
+public sealed record SupersededProjectPayloadCleanupResult(
+    int PurgedRevisionCount,
+    int PurgedPackageCount,
+    long LogicalBytesRemoved,
+    int AffectedProjectCount,
+    int PreservedActiveCount,
+    int PreservedDraftCount);

@@ -492,8 +492,9 @@ export type LessonBlock =
 
 export interface LessonSection {
   id: string;
-  kind: SectionKind;
+  kind: SectionKind | string;
   title: string;
+  label?: string;
   blocks: LessonBlock[];
 }
 
@@ -511,11 +512,11 @@ export interface LessonLevel {
   estimatedMinutes: number;
   sections?: LessonSection[];
   chapters?: LessonHierarchyNode[];
-  assessment: LessonAssessment;
+  assessment?: LessonAssessment;
 }
 
 export interface LessonDocument {
-  schemaVersion: '1.0' | '2.0' | '2.1';
+  schemaVersion: '1.0' | '2.0' | '2.1' | '3.0';
   topicScope?: TopicScope | null;
   topicId?: string;
   title: string;

@@ -57,26 +57,38 @@ public static class LearningEndpoints
             var userId = httpContext.User.GetUserId();
             if (userId is null) return Results.Unauthorized();
 
-            var difficulty = string.IsNullOrWhiteSpace(level)
-                ? "beginner"
-                : level.Trim().ToLowerInvariant();
-
             var activeLesson = await dbContext.Lessons
                 .AsNoTracking()
                 .Where(l => l.TopicId == topicId && l.Status == LessonStatuses.Published && l.IsActivePublished)
-                .Select(l => new { l.Revision, l.DocumentJson })
+                .Select(l => new { l.Revision, l.SchemaVersion, l.DocumentJson })
                 .FirstOrDefaultAsync(cancellationToken);
+
+            var isUniversal = activeLesson is not null
+                              && Override.Api.Library.KnowledgeMarkdownParser.IsUniversalSchemaVersion(activeLesson.SchemaVersion);
+
+            var difficulty = isUniversal
+                ? string.Empty
+                : string.IsNullOrWhiteSpace(level)
+                    ? "beginner"
+                    : level.Trim().ToLowerInvariant();
 
             var effectiveRevision = revision ?? activeLesson?.Revision ?? 1;
 
-            var sectionRows = await dbContext.UserSectionProgress
+            var sectionQuery = dbContext.UserSectionProgress
                 .AsNoTracking()
                 .Where(s => s.UserId == userId.Value
                             && s.TopicId == topicId
                             && s.DifficultyLevel == difficulty
-                            && s.LessonRevision == effectiveRevision
-                            && s.IsCompleted)
+                            && s.IsCompleted);
+
+            if (!isUniversal)
+            {
+                sectionQuery = sectionQuery.Where(s => s.LessonRevision == effectiveRevision);
+            }
+
+            var sectionRows = await sectionQuery
                 .Select(s => s.SectionId)
+                .Distinct()
                 .ToListAsync(cancellationToken);
 
             var completedSectionIds = sectionRows
@@ -107,9 +119,22 @@ public static class LearningEndpoints
             var isMastered = false;
             if (activeLesson is not null)
             {
-                var requiredLevels = Lessons.LessonService.ExtractLevels(activeLesson.DocumentJson);
-                var passedSet = passedLevels.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                isMastered = requiredLevels.Length > 0 && requiredLevels.All(l => passedSet.Contains(l));
+                if (isUniversal)
+                {
+                    using var uDoc = System.Text.Json.JsonDocument.Parse(activeLesson.DocumentJson);
+                    var activeSectionIds = new HashSet<string>(
+                        Override.Api.Lessons.LessonHierarchy.FlattenLevelSections(uDoc.RootElement)
+                        .Select(s => s.SectionId),
+                        StringComparer.Ordinal);
+                    var doneCount = completedSectionIds.Count(id => activeSectionIds.Contains(id));
+                    isMastered = activeSectionIds.Count > 0 && doneCount >= activeSectionIds.Count;
+                }
+                else
+                {
+                    var requiredLevels = Lessons.LessonService.ExtractLevels(activeLesson.DocumentJson);
+                    var passedSet = passedLevels.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    isMastered = requiredLevels.Length > 0 && requiredLevels.All(l => passedSet.Contains(l));
+                }
             }
 
             var bestScore = await dbContext.AssessmentAttempts

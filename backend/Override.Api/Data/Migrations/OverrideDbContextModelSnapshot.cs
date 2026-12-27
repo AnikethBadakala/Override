@@ -1443,6 +1443,14 @@ namespace Override.Api.Data.Migrations
                     b.Property<bool>("IsActivePublished")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("PayloadPurged")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTimeOffset?>("PayloadPurgedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("ProjectId")
                         .IsRequired()
                         .HasMaxLength(32)

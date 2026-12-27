@@ -576,6 +576,7 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
             entity.Property(x => x.DocumentJson).HasColumnType("jsonb").IsRequired();
             entity.Property(x => x.Status).HasDefaultValue(ProjectStatuses.Draft).IsRequired();
             entity.Property(x => x.SchemaVersion).HasDefaultValue("1.0").IsRequired();
+            entity.Property(x => x.PayloadPurged).HasDefaultValue(false).IsRequired();
 
             entity.HasOne(x => x.Project)
                 .WithMany(x => x.Revisions)

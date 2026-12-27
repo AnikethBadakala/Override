@@ -899,6 +899,12 @@ public static partial class LessonService
         try
         {
             using var doc = JsonDocument.Parse(documentJson);
+            if (doc.RootElement.TryGetProperty("estimatedMinutes", out var rootMins)
+                && rootMins.TryGetInt32(out var rm) && rm > 0)
+            {
+                return rm;
+            }
+
             if (!doc.RootElement.TryGetProperty("levels", out var levelsEl)
                 || levelsEl.ValueKind != JsonValueKind.Array)
             {

@@ -5,6 +5,8 @@ import {
   ArchiveRestore,
   ArrowDown,
   ArrowUp,
+  Copy,
+  Download,
   Edit3,
   FileJson,
   FolderPlus,
@@ -809,6 +811,48 @@ export function IndependentTopicsPanel({ onNotify }: { onNotify: NotifyFn }) {
   );
 }
 
+const UNIVERSAL_MARKDOWN_SAMPLE = `---
+formatVersion: "1.0"
+title: "Sample Universal Topic"
+shortDescription: "Concise overview of what learners will understand and apply."
+category: "Software Engineering"
+tags: [architecture, guide]
+estimatedMinutes: 45
+prerequisites: []
+relatedTopics: []
+---
+
+<!-- @section: introduction | label: Fundamental -->
+
+# Introduction
+
+Explain the problem and core intuition clearly.
+
+<!-- @section: internal-working | label: Deep Dive -->
+
+# How It Works Internally
+
+\`\`\`mermaid
+flowchart LR
+  Input --> Processor --> Output
+\`\`\`
+
+<!-- @section: implementation | label: Practical -->
+
+# Practical Implementation
+
+\`\`\`csharp
+Console.WriteLine("Hello from OVERRIDE Universal Knowledge Library");
+\`\`\`
+
+<!-- @callout: Key Takeaway | tone: tip -->
+Prefer simple, readable structures before adding abstraction.
+
+<!-- @checklist: Review Checklist -->
+- Understand the core trade-offs
+- Verify edge cases and failure modes
+`;
+
 export function ImportV2Panel({
   onNotify,
   onImported,
@@ -930,11 +974,38 @@ export function ImportV2Panel({
     }
   };
 
+  const handleCopyTemplate = async () => {
+    try {
+      await navigator.clipboard.writeText(UNIVERSAL_MARKDOWN_SAMPLE);
+      onNotify('Universal Tagged Markdown template copied to clipboard.');
+    } catch {
+      onNotify('Clipboard access blocked. Use Download Sample instead.');
+    }
+  };
+
+  const handleDownloadSample = () => {
+    const blob = new Blob([UNIVERSAL_MARKDOWN_SAMPLE], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'override-universal-topic-sample.md';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <section className="bento-card">
       <div className="bento-card-header">
-        <h2>Import Independent Topic (Content Schema V2.0 / V2.1)</h2>
-        <span className="badge badge-lavender">Saves as Draft Only</span>
+        <h2>Import Knowledge Topic (Universal Markdown or JSON)</h2>
+        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button type="button" className="btn btn-secondary" onClick={() => void handleCopyTemplate()}>
+            <Copy size={13} /> Copy Template
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={handleDownloadSample}>
+            <Download size={13} /> Download Sample
+          </button>
+          <span className="badge badge-lavender">Upload → Validate → Draft → Publish</span>
+        </div>
       </div>
 
       <div className="admin-tabs" style={{ marginBottom: '1rem' }}>
@@ -1026,28 +1097,27 @@ export function ImportV2Panel({
         <FileJson size={26} style={{ color: 'var(--color-lavender)' }} />
         <h3>
           {files.length > 0
-            ? `${files.length} V2.0 JSON file(s) selected`
+            ? `${files.length} file(s) selected`
             : mode === 'create'
-              ? 'Select up to 20 V2.0 topic JSON files (5 MB each)'
-              : 'Select a single V2.0 JSON file for the new revision'}
+              ? 'Select Universal Tagged Markdown (.md) or JSON (.json) files (up to 20, 5 MB each)'
+              : 'Select a single .md or .json file for the replacement draft revision'}
         </h3>
         <p>
-          Validates <code>schemaVersion: "2.0"</code> (flat focused topics) or{' '}
-          <code>"2.1"</code> (hierarchical chapters &amp; subtopics, focused, or hybrid topics),
-          all 3 distinct difficulty levels, block types, and assessments. Permanent topic IDs and
-          revision numbers are assigned automatically by the backend.
+          Supports <strong>Universal Tagged Markdown</strong> (<code>formatVersion: "1.0"</code>, no mandatory difficulty levels)
+          as well as legacy <code>schemaVersion: "2.0"</code> and <code>"2.1"</code> JSON packages.
+          Permanent topic IDs and revision numbers are assigned automatically by the backend.
         </p>
         <input
           ref={fileInputRef}
           type="file"
-          accept=".json,application/json"
+          accept=".md,.markdown,.json,text/markdown,application/json"
           multiple={mode === 'create'}
           onChange={handleFilesChange}
           className="sr-only"
         />
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'center' }}>
           <button type="button" className="btn btn-secondary" onClick={() => fileInputRef.current?.click()}>
-            Choose JSON File{mode === 'create' ? '(s)' : ''}
+            Choose File{mode === 'create' ? '(s)' : ''}
           </button>
           <button
             type="button"
@@ -1092,7 +1162,11 @@ export function ImportV2Panel({
             <div key={v.fileName} className="validation-panel">
               <div className="bento-card-header" style={{ marginBottom: 0 }}>
                 <span className={`badge ${v.valid ? 'badge-success' : 'badge-danger'}`}>
-                  {v.valid ? `Valid V${v.summary?.schemaVersion || '2.0'}` : 'Invalid'}
+                  {v.valid
+                    ? v.summary?.schemaVersion === '3.0'
+                      ? 'Valid Universal Markdown'
+                      : `Valid V${v.summary?.schemaVersion || '2.0'}`
+                    : 'Invalid'}
                 </span>
                 <strong>{v.fileName}</strong>
               </div>
@@ -1102,12 +1176,14 @@ export function ImportV2Panel({
                   {v.summary.topicScope ? (
                     <span className="badge badge-lavender">{v.summary.topicScope}</span>
                   ) : null}
-                  <span>{v.summary.levelCount} levels</span>
+                  {v.summary.schemaVersion !== '3.0' ? (
+                    <span>{v.summary.levelCount} levels</span>
+                  ) : null}
                   {(v.summary.chapterCount ?? 0) > 0 ? (
                     <span>{v.summary.chapterCount} chapters</span>
                   ) : null}
                   {(v.summary.subtopicCount ?? 0) > 0 ? (
-                    <span>{v.summary.subtopicCount} subtopics</span>
+                    <span>{v.summary.subtopicCount} concepts/subtopics</span>
                   ) : null}
                   <span>{v.summary.sectionCount} sections</span>
                   <span>{v.summary.blockCount} blocks</span>

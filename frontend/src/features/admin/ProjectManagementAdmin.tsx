@@ -9,7 +9,6 @@ import {
   History,
   Plus,
   RefreshCw,
-  RotateCcw,
   Send,
   Sparkles,
   Trash2,
@@ -28,7 +27,6 @@ import {
   importNewProject,
   importProjectRevision,
   publishProjectRevision,
-  restoreProjectRevision,
   unpublishProjectRevision,
   updateAdminProjectCategory,
   uploadProjectPackage,
@@ -393,20 +391,6 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
     }
   };
 
-  const handleRestore = async (revisionId: string) => {
-    setBusyId(revisionId);
-    try {
-      const restored = await restoreProjectRevision(revisionId);
-      onNotify(`Restored as Draft Revision ${restored.revision}.`);
-      if (revProject) await openRevisions(revProject);
-      await loadAll();
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Restore failed.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   const openDeleteModal = async (proj: AdminProjectSummary) => {
     setDeleteTarget(proj);
     setDeleteImpact(null);
@@ -718,61 +702,82 @@ export function ProjectManagementAdmin({ onNotify }: { onNotify: (msg: string) =
         {revLoading ? (
           <LoadingState label="Loading project revisions..." />
         ) : (
-          <div className="data-table-wrap">
-            <table className="data-table">
-              <thead><tr><th>Rev</th><th>Status</th><th>Source ZIPs</th><th>Updated</th><th>Actions</th></tr></thead>
-              <tbody>
-                {revisions.map((r) => {
-                  const hasDotNet = r.packages.some((p) => p.packageKind === 'source' && p.language === 'dotnet');
-                  const hasPython = r.packages.some((p) => p.packageKind === 'source' && p.language === 'python');
-                  return (
-                    <tr key={r.id}>
-                      <td><strong>Rev {r.revision}</strong></td>
-                      <td><span className={`badge ${r.isActivePublished ? 'badge-success' : 'badge-peach'}`}>{r.isActivePublished ? 'Active Published' : r.status}</span></td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                          <label className="btn btn-secondary" style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', cursor: 'pointer' }}>
-                            {hasDotNet ? '✓ .NET ZIP' : '+ .NET ZIP (opt)'}
-                            <input type="file" accept=".zip" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleUploadPackageToRev(r.id, f, 'dotnet'); e.target.value = ''; }} />
-                          </label>
-                          <label className="btn btn-secondary" style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', cursor: 'pointer' }}>
-                            {hasPython ? '✓ Python ZIP' : '+ Python ZIP (opt)'}
-                            <input type="file" accept=".zip" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleUploadPackageToRev(r.id, f, 'python'); e.target.value = ''; }} />
-                          </label>
-                          {r.hasSourceMarkdown ? (
-                            <a
-                              href={getSourceMarkdownDownloadUrl(r.id)}
-                              className="btn btn-secondary"
-                              style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}
-                              download
-                            >
-                              <Download size={12} /> Source .md
-                            </a>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td>{new Date(r.updatedAtUtc).toLocaleString()}</td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                          {!r.isActivePublished ? (
-                            <button type="button" className="btn btn-primary" disabled={busyId === r.id} onClick={() => void handlePublish(r.id)}>
-                              <Send size={13} /> Publish
-                            </button>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <div className="topic-meta-row" style={{ fontSize: '0.84rem' }}>
+              <span><strong>Total revisions:</strong> {revisions.length}</span>
+              <span><strong>Updates:</strong> {Math.max(0, revisions.length - 1)}</span>
+              <span className="badge badge-neutral">Superseded revisions retain metadata only</span>
+            </div>
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Rev</th><th>Status</th><th>Resources</th><th>Updated</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {revisions.map((r) => {
+                    const isPurged = Boolean(r.payloadPurged);
+                    const hasDotNet = r.packages.some((p) => p.packageKind === 'source' && p.language === 'dotnet');
+                    const hasPython = r.packages.some((p) => p.packageKind === 'source' && p.language === 'python');
+                    return (
+                      <tr key={r.id}>
+                        <td><strong>Rev {r.revision}</strong></td>
+                        <td>
+                          {isPurged ? (
+                            <span className="badge badge-neutral">Superseded (metadata only)</span>
                           ) : (
-                            <button type="button" className="btn btn-secondary" disabled={busyId === r.id} onClick={() => void handleUnpublish(r.id)}>
-                              Unpublish
-                            </button>
+                            <span className={`badge ${r.isActivePublished ? 'badge-success' : 'badge-peach'}`}>
+                              {r.isActivePublished ? 'Active Published' : r.status}
+                            </span>
                           )}
-                          <button type="button" className="btn btn-secondary" disabled={busyId === r.id} onClick={() => void handleRestore(r.id)}>
-                            <RotateCcw size={13} /> Restore as Draft
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        </td>
+                        <td>
+                          {isPurged ? (
+                            <span className="stat-subtext">Purged</span>
+                          ) : (
+                            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                              <label className="btn btn-secondary" style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', cursor: 'pointer' }}>
+                                {hasDotNet ? '✓ .NET ZIP' : '+ .NET ZIP (opt)'}
+                                <input type="file" accept=".zip" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleUploadPackageToRev(r.id, f, 'dotnet'); e.target.value = ''; }} />
+                              </label>
+                              <label className="btn btn-secondary" style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', cursor: 'pointer' }}>
+                                {hasPython ? '✓ Python ZIP' : '+ Python ZIP (opt)'}
+                                <input type="file" accept=".zip" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleUploadPackageToRev(r.id, f, 'python'); e.target.value = ''; }} />
+                              </label>
+                              {r.hasSourceMarkdown ? (
+                                <a
+                                  href={getSourceMarkdownDownloadUrl(r.id)}
+                                  className="btn btn-secondary"
+                                  style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}
+                                  download
+                                >
+                                  <Download size={12} /> Source .md
+                                </a>
+                              ) : null}
+                            </div>
+                          )}
+                        </td>
+                        <td>{new Date(r.updatedAtUtc).toLocaleString()}</td>
+                        <td>
+                          {isPurged ? (
+                            <span className="stat-subtext">Metadata only</span>
+                          ) : (
+                            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                              {!r.isActivePublished ? (
+                                <button type="button" className="btn btn-primary" disabled={busyId === r.id} onClick={() => void handlePublish(r.id)}>
+                                  <Send size={13} /> Publish
+                                </button>
+                              ) : (
+                                <button type="button" className="btn btn-secondary" disabled={busyId === r.id} onClick={() => void handleUnpublish(r.id)}>
+                                  Unpublish
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </Modal>

@@ -156,6 +156,24 @@ public static class KnowledgeLibraryService
             return new V2LessonValidationResult(false, errors, warnings, duplicateMatches, null, null);
         }
 
+        // Check if this is a Universal Tagged Markdown parsed payload (schemaVersion "3.0")
+        try
+        {
+            using var peekDoc = JsonDocument.Parse(jsonBytes, LessonService.SafeJsonOptions);
+            if (peekDoc.RootElement.ValueKind == JsonValueKind.Object
+                && peekDoc.RootElement.TryGetProperty("schemaVersion", out var svEl)
+                && svEl.ValueKind == JsonValueKind.String
+                && KnowledgeMarkdownParser.IsUniversalSchemaVersion(svEl.GetString()))
+            {
+                return await ValidateUniversalCanonicalAsync(dbContext, peekDoc.RootElement, targetTopicId, cancellationToken);
+            }
+        }
+        catch (JsonException ex)
+        {
+            errors.Add($"Invalid JSON syntax: {ex.Message}");
+            return new V2LessonValidationResult(false, errors, warnings, duplicateMatches, null, null);
+        }
+
         JsonDocument doc;
         try
         {
@@ -515,6 +533,174 @@ public static class KnowledgeLibraryService
     }
 
     /// <summary>
+    /// Validates a Universal Tagged Markdown document directly (returns line-numbered errors).
+    /// </summary>
+    public static async Task<V2LessonValidationResult> ValidateUniversalMarkdownAsync(
+        OverrideDbContext dbContext,
+        byte[] markdownBytes,
+        string? targetTopicId,
+        CancellationToken cancellationToken)
+    {
+        var parsed = KnowledgeMarkdownParser.Parse(markdownBytes);
+        if (!parsed.IsValid || parsed.CanonicalJson is null)
+        {
+            return new V2LessonValidationResult(
+                Valid: false,
+                Errors: parsed.Errors.Select(e => e.ToString()).ToArray(),
+                Warnings: parsed.Warnings,
+                DuplicateWarnings: [],
+                Summary: null,
+                CanonicalJson: null);
+        }
+
+        using var doc = JsonDocument.Parse(parsed.CanonicalJson);
+        return await ValidateUniversalCanonicalAsync(dbContext, doc.RootElement, targetTopicId, cancellationToken);
+    }
+
+    private static async Task<V2LessonValidationResult> ValidateUniversalCanonicalAsync(
+        OverrideDbContext dbContext,
+        JsonElement root,
+        string? targetTopicId,
+        CancellationToken cancellationToken)
+    {
+        var errors = new List<string>();
+        var warnings = new List<string>();
+        var duplicateMatches = new List<DuplicateTopicWarning>();
+
+        var title = root.TryGetProperty("title", out var tEl) ? tEl.GetString()?.Trim() : null;
+        var description = root.TryGetProperty("description", out var dEl) ? dEl.GetString()?.Trim() : null;
+        var suggestedCategory = root.TryGetProperty("category", out var cEl) && cEl.ValueKind == JsonValueKind.String ? cEl.GetString()?.Trim() : null;
+        var suggestedCollection = root.TryGetProperty("collection", out var colEl) && colEl.ValueKind == JsonValueKind.String ? colEl.GetString()?.Trim() : null;
+        var topicScope = root.TryGetProperty("topicScope", out var scEl) && scEl.ValueKind == JsonValueKind.String ? scEl.GetString()?.Trim() : "focused";
+        var estimatedMinutes = root.TryGetProperty("estimatedMinutes", out var emEl) && emEl.TryGetInt32(out var em) ? em : 0;
+
+        var tags = new List<string>();
+        if (root.TryGetProperty("tags", out var tagsEl) && tagsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in tagsEl.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
+                {
+                    tags.Add(item.GetString()!.Trim());
+                }
+            }
+        }
+
+        var flattened = LessonHierarchy.FlattenLevelSections(root);
+        var chapterCount = root.TryGetProperty("chapters", out var chEl) && chEl.ValueKind == JsonValueKind.Array ? chEl.GetArrayLength() : 0;
+        var conceptCount = 0;
+        if (root.TryGetProperty("chapters", out var chCountEl) && chCountEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var ch in chCountEl.EnumerateArray())
+            {
+                if (ch.TryGetProperty("subtopics", out var subEl) && subEl.ValueKind == JsonValueKind.Array)
+                {
+                    conceptCount += subEl.GetArrayLength();
+                }
+            }
+        }
+
+        var blockCount = 0;
+        var questionCount = 0;
+        foreach (var sec in flattened)
+        {
+            if (sec.Element.TryGetProperty("blocks", out var blks) && blks.ValueKind == JsonValueKind.Array)
+            {
+                blockCount += blks.GetArrayLength();
+                foreach (var b in blks.EnumerateArray())
+                {
+                    if (b.TryGetProperty("type", out var bt) && bt.GetString() == "inlineQuiz")
+                    {
+                        questionCount++;
+                    }
+                }
+            }
+        }
+
+        var canonicalJson = LessonService.CanonicalizeElement(root);
+        var contentHash = LessonService.ComputeSha256Hex(canonicalJson);
+
+        if (title is not null)
+        {
+            var normalizedTitle = NormalizeTitle(title);
+            var activeTopics = await dbContext.CatalogNodes
+                .AsNoTracking()
+                .Where(n => n.NodeType == CatalogNodeTypes.Topic
+                            && n.IsActiveLibrary
+                            && !n.IsArchived
+                            && !n.IsContentDeleted
+                            && (targetTopicId == null || n.Id != targetTopicId))
+                .Select(n => new { n.Id, n.Name, n.LearningTrack, n.ModuleName })
+                .ToListAsync(cancellationToken);
+
+            foreach (var d in activeTopics.Where(n => string.Equals(NormalizeTitle(n.Name), normalizedTitle, StringComparison.Ordinal)).Take(5))
+            {
+                duplicateMatches.Add(new DuplicateTopicWarning(d.Id, d.Name, d.LearningTrack, d.ModuleName));
+                warnings.Add(
+                    $"An active topic titled '{d.Name}' already exists"
+                    + (d.LearningTrack is not null ? $" in {d.LearningTrack}" : string.Empty)
+                    + ". To update it, switch to Update Existing Topic mode.");
+            }
+        }
+
+        int? currentRevision = null;
+        var nextRevision = 1;
+        var identicalRevisionExists = false;
+
+        if (!string.IsNullOrWhiteSpace(targetTopicId))
+        {
+            var existingTargetRevs = await dbContext.Lessons
+                .AsNoTracking()
+                .Where(l => l.TopicId == targetTopicId)
+                .Select(l => new { l.Revision, l.ContentHash })
+                .ToListAsync(cancellationToken);
+
+            if (existingTargetRevs.Count > 0)
+            {
+                currentRevision = existingTargetRevs.Max(r => r.Revision);
+                nextRevision = currentRevision.Value + 1;
+                identicalRevisionExists = existingTargetRevs.Any(r =>
+                    string.Equals(r.ContentHash, contentHash, StringComparison.Ordinal));
+                if (identicalRevisionExists)
+                {
+                    warnings.Add($"An identical revision already exists for topic '{targetTopicId}'. Import will be a no-op.");
+                }
+            }
+        }
+
+        var summary = title is not null && description is not null
+            ? new V2LessonValidationSummary(
+                Title: title,
+                Description: description,
+                SuggestedCategory: suggestedCategory,
+                SuggestedCollection: suggestedCollection,
+                Tags: tags.ToArray(),
+                SchemaVersion: KnowledgeMarkdownParser.CanonicalSchemaVersion,
+                LevelCount: 0,
+                SectionCount: flattened.Count,
+                BlockCount: blockCount,
+                QuestionCount: questionCount,
+                TotalEstimatedMinutes: estimatedMinutes,
+                Levels: [],
+                ContentHash: contentHash,
+                CurrentRevision: currentRevision,
+                NextRevision: nextRevision,
+                IdenticalRevisionExists: identicalRevisionExists,
+                TopicScope: topicScope,
+                ChapterCount: chapterCount,
+                SubtopicCount: conceptCount)
+            : null;
+
+        return new V2LessonValidationResult(
+            Valid: errors.Count == 0,
+            Errors: errors,
+            Warnings: warnings,
+            DuplicateWarnings: duplicateMatches,
+            Summary: summary,
+            CanonicalJson: errors.Count == 0 ? canonicalJson : null);
+    }
+
+    /// <summary>
     /// Mode A — Imports a V2.0 JSON package as a brand-new independent topic (Draft revision 1).
     /// </summary>
     public static async Task<LessonImportOutcome> ImportNewTopicV2Async(
@@ -555,7 +741,7 @@ public static class KnowledgeLibraryService
             {
                 var identicalLesson = await dbContext.Lessons
                     .AsNoTracking()
-                    .FirstOrDefaultAsync(l => l.ContentHash == summary.ContentHash && (l.SchemaVersion == "2.0" || l.SchemaVersion == "2.1"), cancellationToken);
+                    .FirstOrDefaultAsync(l => l.ContentHash == summary.ContentHash && (l.SchemaVersion == "2.0" || l.SchemaVersion == "2.1" || l.SchemaVersion == "3.0"), cancellationToken);
 
                 if (identicalLesson is not null)
                 {

@@ -5,7 +5,6 @@ import {
   BookMarked,
   BookOpen,
   ClipboardCheck,
-  Code2,
   Flame,
   FolderGit2,
   GraduationCap,
@@ -34,7 +33,6 @@ type ApiHealthStatus = 'checking' | 'online' | 'offline';
 const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, adminOnly: false },
   { to: '/library', label: 'Library', icon: BookOpen, end: false, adminOnly: false },
-  { to: '/workspace', label: 'Learning Workspace', icon: Code2, end: false, adminOnly: false },
   { to: '/references', label: 'Reference Library', icon: BookMarked, end: false, adminOnly: false },
   { to: '/projects', label: 'AI Project Lab', icon: FolderGit2, end: false, adminOnly: false },
   { to: '/assessments', label: 'Assessments', icon: ClipboardCheck, end: false, adminOnly: false },
