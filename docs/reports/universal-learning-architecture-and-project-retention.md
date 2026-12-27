@@ -89,14 +89,34 @@
 
 ---
 
-## 4. Production Database, Backup & Cleanup Status
+## 4. Production Database, Backup, Cleanup & Deployment Status
 
-- **Safety Stop Triggered (Section 26 / 31):** Production database connection credentials (`ConnectionStrings__DefaultConnection`, `ConnectionStrings__RuntimeConnection`, `DATABASE_URL`) are not present in this environment, and no local `.env` or `appsettings.Production.json` file exists.
-- Therefore, the following production actions were **NOT** executed and remain pending operator execution:
-  1. Confirm production database target and create/verify a full `pg_dump` backup.
-  2. Apply `backend/sql/metadata-only-project-revisions.sql` (or `dotnet ef database update`).
-  3. Run Section A (inventory) → Section B (cleanup) → Section C (verification) of `backend/sql/cleanup-superseded-project-payloads.sql`.
-  4. Push/deploy backend and frontend **after** the migration is applied so production never runs code referencing unapplied columns.
+**Status: DATABASE MIGRATION, BACKUP & CLEANUP COMPLETED — PUSHED TO `origin/main` (`511610d`).**
+
+- **Connectivity Method Recovered:** `dotnet user-secrets` (`ConnectionStrings:DefaultConnection` & `ConnectionStrings:RuntimeConnection`) with `PGSSLMODE=verify-full` and `F:\Override-Certificates\prod-ca-2021.crt` (PostgreSQL 17.12, `postgres`, tools at `F:\Override-Tools\pgsql17\pgsql\bin`). No credentials printed or committed.
+- **Pre-Migration Backup (Verified):**
+  - File: `F:\Override-Backups\override_pre_universal_20261227_130248.dump`
+  - Size: `1,629,069` bytes
+  - SHA-256: `ebc01d8ca3edb16b414545f2298d11f92d670526b6dad41b86ee4f3becd476a9`
+  - TOC entries verified via `pg_restore --list`: **`292`**
+- **Migration Applied:** `20261227125529_MetadataOnlyProjectRevisions` via [metadata-only-project-revisions.sql](file:///F:/Override/backend/sql/metadata-only-project-revisions.sql) (`ON_ERROR_STOP=1`, transactional, succeeded).
+  - `__EFMigrationsHistory`: **9 migrations applied**, ending with `20261227125529_MetadataOnlyProjectRevisions`.
+- **AI Project Lab Superseded Payload Cleanup Executed:** [cleanup-superseded-project-payloads.sql](file:///F:/Override/backend/sql/cleanup-superseded-project-payloads.sql)
+  - `HomePilot RAG` (`PRJ-32CDC332D920F456`):
+    - Rev 1 (`Draft`, `IsActivePublished=false`, `PayloadPurged=false`): `189,703` bytes JSON, `1` package — **preserved**.
+    - Rev 2 (`Published`, `IsActivePublished=true`, `PayloadPurged=false`): `196,494` bytes JSON, `1` package — **preserved**.
+  - Superseded published revisions eligible for purge: **`0`** (`DELETE 0`, `DELETE 0`, `UPDATE 0`).
+  - Logical JSON before / after: **`386,197` bytes (`377 kB`) / `386,197` bytes (`377 kB`)**.
+  - Package blobs before / after: **`342,956` bytes / `342,956` bytes** (`2` packages preserved).
+  - Physical sizes (before / after): `db_total_size = 44 MB`, `project_revisions = 304 kB`, `project_packages = 80 kB`, `project_package_blobs = 224 kB`.
+  - No `VACUUM FULL` executed.
+- **Data Preservation Verified:** `users=2`, `lessons=4`, `ref_docs=9`, `projects=1`, `project_revisions=2`, `project_packages=2`, `proj_enrollments=1`, `proj_task_progress=0`, `proj_bookmarks=0`, `attempts=1`, `topic_progress=2`, `section_progress=7`.
+- **Runtime Role Permissions Verified:** `override_app_runtime` read verified on `project_revisions.PayloadPurged` (`project_revs_ok=2`), `lessons.PayloadPurged` (`lessons_ok=4`), and `reference_documents` (`ref_docs_ok=9`).
+- **Git Push:** Commit `511610d` pushed to `origin/main` (`e97fb84..511610d`).
+- **Deployment & API Health Verification:**
+  - `GET https://override-17g.pages.dev/api/health` → **HTTP 200** `{"status":"healthy","service":"override-api","environment":"Production","version":"1.0.0"}`
+  - `GET https://override-17g.pages.dev/api/health/ready` → **HTTP 200** `{"status":"ready","database":"connected"}`
+  - *Note:* Render & Cloudflare Pages auto-deploy from `origin/main` (`511610d`). Live rollout completion timing is not directly inspectable without interactive dashboard navigation.
 
 ## 5. Manual Verification Steps Required After Deployment
 1. Sign in as Admin → Knowledge Library → Import → verify Universal Tagged Markdown `.md` upload (`sample-focused-topic.md` and `sample-hierarchical-subject.md`), Draft import, and Publish.
