@@ -566,8 +566,11 @@ export interface LessonDocument {
   tags: string[];
   prerequisiteIds?: string[];
   coveredSubtopicIds?: string[];
+  estimatedMinutes?: number | null;
   sources: LessonSource[];
-  levels: LessonLevel[];
+  levels?: LessonLevel[];
+  sections?: LessonSection[];
+  chapters?: LessonHierarchyNode[];
 }
 
 export interface HierarchyNodeProgress {

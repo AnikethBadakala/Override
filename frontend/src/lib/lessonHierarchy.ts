@@ -38,7 +38,9 @@ export function hasHierarchy(level: LessonLevel | null | undefined): boolean {
  * Flattens all learning sections for a difficulty level in recommended learning order:
  * direct level sections first (focused/hybrid intro), then depth-first traversal of chapters and subtopics.
  */
-export function flattenLevelSections(level: LessonLevel | null | undefined): FlattenedSectionEntry[] {
+export function flattenLevelSections(
+  level: Pick<LessonLevel, 'sections' | 'chapters'> | null | undefined,
+): FlattenedSectionEntry[] {
   if (!level) return [];
   const result: FlattenedSectionEntry[] = [];
 
@@ -131,7 +133,9 @@ export function computeNodeProgress(
   return { completed, total, percent };
 }
 
-export function countHierarchyStats(level: LessonLevel | null | undefined): {
+export function countHierarchyStats(
+  level: Pick<LessonLevel, 'sections' | 'chapters'> | null | undefined,
+): {
   chapters: number;
   subtopics: number;
   sections: number;

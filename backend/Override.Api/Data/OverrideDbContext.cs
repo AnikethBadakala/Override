@@ -70,6 +70,9 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
     public DbSet<ReferenceCategory> ReferenceCategories => Set<ReferenceCategory>();
     public DbSet<ReferenceDocument> ReferenceDocuments => Set<ReferenceDocument>();
 
+    // Temporary Storage Uploads (metadata only; file bytes live temporarily in private Supabase Storage)
+    public DbSet<TemporaryUpload> TemporaryUploads => Set<TemporaryUpload>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         ApplyTimestamps();
@@ -875,6 +878,33 @@ public sealed class OverrideDbContext(DbContextOptions<OverrideDbContext> option
             entity.HasIndex(x => x.Status);
             entity.HasIndex(x => x.Title);
             entity.HasIndex(x => new { x.Status, x.UpdatedAtUtc });
+        });
+
+        // Temporary Storage Uploads (metadata only; reusable across modules)
+        modelBuilder.Entity<TemporaryUpload>(entity =>
+        {
+            entity.ToTable("temporary_uploads");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Module).IsRequired().HasMaxLength(64);
+            entity.Property(x => x.BucketName).IsRequired().HasMaxLength(128);
+            entity.Property(x => x.ObjectPath).IsRequired().HasMaxLength(512);
+            entity.Property(x => x.FileName).IsRequired().HasMaxLength(300);
+            entity.Property(x => x.ContentType).IsRequired().HasMaxLength(128);
+            entity.Property(x => x.Mode).IsRequired().HasMaxLength(32);
+            entity.Property(x => x.TargetTopicId).HasMaxLength(128);
+            entity.Property(x => x.ContentHash).HasMaxLength(128);
+            entity.Property(x => x.Status).IsRequired().HasMaxLength(32);
+            entity.Property(x => x.LastCleanupError).HasMaxLength(500);
+
+            entity.HasOne(x => x.UploadedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.UploadedByUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(x => x.ObjectPath).IsUnique();
+            entity.HasIndex(x => new { x.Module, x.UploadedByUserId, x.Status });
+            entity.HasIndex(x => new { x.Status, x.ExpiresAtUtc });
+            entity.HasIndex(x => x.DeletedAtUtc);
         });
     }
 }

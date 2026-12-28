@@ -1335,14 +1335,19 @@ public static class KnowledgeLibraryEndpoints
                 var payload = await request.ReadFromJsonAsync<V2ValidateJsonRequest>(cancellationToken);
                 if (payload is null || string.IsNullOrWhiteSpace(payload.Content))
                 {
-                    return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Topic JSON content is required.");
+                    return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Topic content is required.");
                 }
 
+                var fileName = string.IsNullOrWhiteSpace(payload.FileName) ? "topic.json" : payload.FileName.Trim();
                 var bytes = System.Text.Encoding.UTF8.GetBytes(payload.Content);
-                var validation = await KnowledgeLibraryService.ValidateV2Async(dbContext, bytes, payload.TargetTopicId, cancellationToken);
+                var isMd = KnowledgeMarkdownParser.IsMarkdownFileName(fileName);
+                var validation = isMd
+                    ? await KnowledgeLibraryService.ValidateUniversalMarkdownAsync(dbContext, bytes, payload.TargetTopicId, cancellationToken)
+                    : await KnowledgeLibraryService.ValidateV2Async(dbContext, bytes, payload.TargetTopicId, cancellationToken);
                 results.Add(new
                 {
-                    fileName = string.IsNullOrWhiteSpace(payload.FileName) ? "topic.json" : payload.FileName.Trim(),
+                    fileName,
+                    sourceFormat = isMd ? "markdown" : "json",
                     valid = validation.Valid,
                     errors = validation.Errors,
                     warnings = validation.Warnings,

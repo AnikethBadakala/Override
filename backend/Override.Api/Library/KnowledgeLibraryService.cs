@@ -572,7 +572,11 @@ public static class KnowledgeLibraryService
         var suggestedCategory = root.TryGetProperty("category", out var cEl) && cEl.ValueKind == JsonValueKind.String ? cEl.GetString()?.Trim() : null;
         var suggestedCollection = root.TryGetProperty("collection", out var colEl) && colEl.ValueKind == JsonValueKind.String ? colEl.GetString()?.Trim() : null;
         var topicScope = root.TryGetProperty("topicScope", out var scEl) && scEl.ValueKind == JsonValueKind.String ? scEl.GetString()?.Trim() : "focused";
-        var estimatedMinutes = root.TryGetProperty("estimatedMinutes", out var emEl) && emEl.TryGetInt32(out var em) ? em : 0;
+        var estimatedMinutes = root.TryGetProperty("estimatedMinutes", out var emEl)
+                               && emEl.ValueKind == JsonValueKind.Number
+                               && emEl.TryGetInt32(out var em)
+            ? em
+            : 0;
 
         var tags = new List<string>();
         if (root.TryGetProperty("tags", out var tagsEl) && tagsEl.ValueKind == JsonValueKind.Array)

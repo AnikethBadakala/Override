@@ -22,6 +22,7 @@ using Override.Api.Projects;
 using Override.Api.Prompts;
 using Override.Api.References;
 using Override.Api.Search;
+using Override.Api.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -74,6 +75,14 @@ builder.Services.AddCors(options =>
 
 builder.Services.Configure<LearningOptions>(
     builder.Configuration.GetSection(LearningOptions.SectionName));
+
+builder.Services.Configure<SupabaseStorageOptions>(
+    builder.Configuration.GetSection(SupabaseStorageOptions.SectionName));
+builder.Services.AddHttpClient<ITemporaryStorageService, SupabaseTemporaryStorageService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(45);
+});
+builder.Services.AddHostedService<TemporaryUploadCleanupService>();
 
 builder.Services.AddProblemDetails();
 
@@ -1726,6 +1735,7 @@ app.MapPost("/api/admin/lessons/{id:guid}/publish", async (
 
 app.MapLearningEndpoints();
 app.MapKnowledgeLibraryEndpoints();
+app.MapKnowledgeLibraryStorageEndpoints();
 app.MapContentLifecycleEndpoints();
 app.MapProjectEndpoints();
 app.MapProjectConversionPromptEndpoints();

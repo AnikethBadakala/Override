@@ -900,6 +900,7 @@ public static partial class LessonService
         {
             using var doc = JsonDocument.Parse(documentJson);
             if (doc.RootElement.TryGetProperty("estimatedMinutes", out var rootMins)
+                && rootMins.ValueKind == JsonValueKind.Number
                 && rootMins.TryGetInt32(out var rm) && rm > 0)
             {
                 return rm;

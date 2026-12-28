@@ -579,7 +579,12 @@ export function AdminPage() {
     }
   };
 
-  const activePreviewLevelData = previewDoc?.levels.find((l) => l.level === previewLevel) ?? previewDoc?.levels[0] ?? null;
+  const isUniversalPreview = Boolean(
+    previewDoc && (previewDoc.schemaVersion === '3.0' || !previewDoc.levels || previewDoc.levels.length === 0),
+  );
+  const activePreviewLevelData = !isUniversalPreview
+    ? (previewDoc?.levels?.find((l) => l.level === previewLevel) ?? previewDoc?.levels?.[0] ?? null)
+    : null;
 
   return (
     <div className="library-page">
@@ -1769,29 +1774,39 @@ export function AdminPage() {
       >
         {previewLoading ? (
           <LoadingState label="Loading lesson document..." />
-        ) : previewDoc && activePreviewLevelData ? (
+        ) : previewDoc && (isUniversalPreview || activePreviewLevelData) ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <span className={`badge ${statusBadgeClass(previewMeta?.status ?? 'Draft')}`}>
-                {previewMeta?.status}
-              </span>
-              <div className="difficulty-selector" role="tablist">
-                {previewDoc.levels.map((lvl) => (
-                  <button
-                    key={lvl.level}
-                    type="button"
-                    role="tab"
-                    aria-selected={lvl.level === previewLevel}
-                    className={`difficulty-tab ${lvl.level === previewLevel ? 'active' : ''}`}
-                    onClick={() => setPreviewLevel(lvl.level)}
-                  >
-                    {lvl.level}
-                  </button>
-                ))}
+              <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className={`badge ${statusBadgeClass(previewMeta?.status ?? 'Draft')}`}>
+                  {previewMeta?.status}
+                </span>
+                {isUniversalPreview ? (
+                  <span className="badge badge-lavender">Universal V3.0</span>
+                ) : null}
+                {previewDoc.topicScope ? (
+                  <span className="badge badge-neutral">{previewDoc.topicScope}</span>
+                ) : null}
               </div>
+              {!isUniversalPreview && previewDoc.levels && previewDoc.levels.length > 0 ? (
+                <div className="difficulty-selector" role="tablist">
+                  {previewDoc.levels.map((lvl) => (
+                    <button
+                      key={lvl.level}
+                      type="button"
+                      role="tab"
+                      aria-selected={lvl.level === previewLevel}
+                      className={`difficulty-tab ${lvl.level === previewLevel ? 'active' : ''}`}
+                      onClick={() => setPreviewLevel(lvl.level)}
+                    >
+                      {lvl.level}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
 
-            {flattenLevelSections(activePreviewLevelData).map(({ section, hierarchyPath }) => (
+            {flattenLevelSections(isUniversalPreview ? previewDoc : activePreviewLevelData!).map(({ section, hierarchyPath }) => (
               <div key={section.id} className="validation-panel">
                 {hierarchyPath ? (
                   <div className="hierarchy-reading-path">{hierarchyPath}</div>
@@ -1803,7 +1818,7 @@ export function AdminPage() {
               </div>
             ))}
 
-            {activePreviewLevelData.assessment ? (
+            {activePreviewLevelData?.assessment ? (
               <AssessmentPanel
                 assessment={activePreviewLevelData.assessment}
                 levelLabel={activePreviewLevelData.level}

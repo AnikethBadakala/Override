@@ -31,3 +31,15 @@ services:
       # Shared high-entropy secret injected by Cloudflare Pages Function as X-Override-Proxy-Secret
       - key: Proxy__SharedSecret
         sync: false
+      # Optional: Private Supabase Storage temporary upload support (Knowledge Library)
+      # All five variables use sync: false to preserve manually configured Render Dashboard values.
+      - key: SupabaseStorage__Enabled
+        sync: false
+      - key: SupabaseStorage__Bucket
+        sync: false
+      - key: SupabaseStorage__SignedUrlTtlSeconds
+        sync: false
+      - key: SupabaseStorage__Url
+        sync: false
+      - key: SupabaseStorage__ServiceRoleKey
+        sync: false

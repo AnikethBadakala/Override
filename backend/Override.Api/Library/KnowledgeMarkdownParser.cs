@@ -668,13 +668,17 @@ public static partial class KnowledgeMarkdownParser
                     meta.Collection = Unquote(value);
                     break;
                 case "estimatedminutes":
-                    if (int.TryParse(value, out var mins) && mins > 0)
+                    if (string.IsNullOrWhiteSpace(value) || string.Equals(value.Trim(), "null", StringComparison.OrdinalIgnoreCase))
+                    {
+                        meta.EstimatedMinutes = null;
+                    }
+                    else if (int.TryParse(value, out var mins) && mins > 0)
                     {
                         meta.EstimatedMinutes = mins;
                     }
                     else
                     {
-                        errors.Add(new(lineNum, "INVALID_METADATA", "estimatedMinutes must be a positive integer."));
+                        errors.Add(new(lineNum, "INVALID_METADATA", "estimatedMinutes must be a positive integer when provided."));
                     }
                     break;
                 case "tags":

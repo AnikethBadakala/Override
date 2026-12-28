@@ -144,18 +144,23 @@ async function parseErrorMessage(response: Response): Promise<string> {
   if (response.status === 429) {
     return 'Too many login attempts. Please wait a minute and try again.';
   }
+  let parsedJson = false;
   try {
-    const body = (await response.json()) as {
-      title?: string;
-      detail?: string;
-      errors?: Record<string, string[]>;
-    };
-    if (body.errors) {
-      const firstError = Object.values(body.errors).flat()[0];
-      if (firstError) return firstError;
-    }
-    if (body.detail || body.title) {
-      return body.detail || body.title || `Request failed with status ${response.status}.`;
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json') || contentType.includes('+json')) {
+      const body = (await response.json()) as {
+        title?: string;
+        detail?: string;
+        errors?: Record<string, string[]>;
+      };
+      parsedJson = true;
+      if (body.errors) {
+        const firstError = Object.values(body.errors).flat()[0];
+        if (firstError) return firstError;
+      }
+      if (body.detail || body.title) {
+        return body.detail || body.title || `Request failed with status ${response.status}.`;
+      }
     }
   } catch {
     // Fallback below
@@ -164,7 +169,9 @@ async function parseErrorMessage(response: Response): Promise<string> {
     return 'Your session is missing or expired. Please sign in with your Access ID.';
   }
   if (response.status === 403) {
-    return 'You do not have permission to perform this action.';
+    return parsedJson
+      ? 'You do not have permission to perform this action.'
+      : 'Request was blocked (HTTP 403) before reaching the API. A proxy or firewall rule may have rejected the request body — try Storage Upload if enabled.';
   }
   return `Request failed with status ${response.status}.`;
 }
@@ -1071,6 +1078,148 @@ export async function importTopicRevisionV2(
   return requestFormData<LessonImportOutcomeItem>(
     '/api/admin/lessons/v2/import-revision',
     form,
+  );
+}
+
+// =========================================================
+// Knowledge Library Storage Upload APIs (Private Supabase Bucket)
+// =========================================================
+
+export interface StorageUploadConfig {
+  enabled: boolean;
+  bucket: string;
+  maxFileBytes: number;
+  allowedExtensions: string[];
+  signedUrlTtlSeconds: number;
+}
+
+export interface AuthorizeStorageUploadResult {
+  uploadId: string;
+  signedUploadUrl: string;
+  expiresAtUtc: string;
+  maxFileBytes: number;
+  expectedContentType: string;
+}
+
+export function fetchStorageUploadConfig(
+  signal?: AbortSignal,
+): Promise<StorageUploadConfig> {
+  return requestJson<StorageUploadConfig>(
+    '/api/admin/lessons/v2/storage-uploads/config',
+    { signal },
+  );
+}
+
+export function authorizeKnowledgeStorageUpload(payload: {
+  fileName: string;
+  contentType?: string;
+  fileSizeBytes: number;
+  mode: 'create' | 'update';
+  targetTopicId?: string | null;
+}): Promise<AuthorizeStorageUploadResult> {
+  return requestJson<AuthorizeStorageUploadResult>(
+    '/api/admin/lessons/v2/storage-uploads/authorize',
+    {
+      method: 'POST',
+      body: payload,
+    },
+  );
+}
+
+/**
+ * Uploads the original document bytes directly to the backend-issued signed Supabase Storage URL.
+ * Intentionally does NOT send OVERRIDE cookies or CSRF headers to the external storage host.
+ * Does NOT retry automatically on failure.
+ */
+export async function uploadFileToSignedUrl(
+  signedUploadUrl: string,
+  file: File,
+  contentType: string,
+): Promise<void> {
+  let parsed: URL;
+  try {
+    parsed = new URL(signedUploadUrl);
+  } catch {
+    throw new Error('Server returned an invalid signed upload URL.');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Unsupported signed upload URL protocol.');
+  }
+
+  const response = await fetch(parsed.toString(), {
+    method: 'PUT',
+    headers: {
+      'Content-Type': contentType,
+    },
+    body: file,
+    credentials: 'omit',
+  });
+
+  if (!response.ok) {
+    if (response.status === 403 || response.status === 401) {
+      throw new Error('Temporary upload URL expired or was rejected by storage (HTTP ' + response.status + ').');
+    }
+    if (response.status === 413) {
+      throw new Error('File exceeds the temporary storage size limit.');
+    }
+    throw new Error(`Direct storage upload failed (HTTP ${response.status}).`);
+  }
+}
+
+export function validateKnowledgeStorageUploads(
+  uploadIds: string[],
+  targetTopicId?: string,
+): Promise<{ results: (V2LessonValidationItem & { uploadId?: string })[] }> {
+  return requestJson<{ results: (V2LessonValidationItem & { uploadId?: string })[] }>(
+    '/api/admin/lessons/v2/storage-uploads/validate',
+    {
+      method: 'POST',
+      body: { uploadIds, targetTopicId: targetTopicId || null },
+    },
+  );
+}
+
+export function importNewTopicsFromStorageV2(
+  uploadIds: string[],
+  categoryId: string,
+  collectionId: string | null,
+  confirmDuplicate: boolean,
+): Promise<BulkLessonImportResponse> {
+  return requestJson<BulkLessonImportResponse>(
+    '/api/admin/lessons/v2/storage-uploads/import-new',
+    {
+      method: 'POST',
+      body: {
+        uploadIds,
+        categoryId,
+        collectionId: collectionId || null,
+        confirmDuplicate,
+      },
+    },
+  );
+}
+
+export async function importTopicRevisionFromStorageV2(
+  uploadId: string,
+  topicId: string,
+): Promise<{ status: number; data: LessonImportOutcomeItem }> {
+  const response = await apiFetch('/api/admin/lessons/v2/storage-uploads/import-revision', {
+    method: 'POST',
+    body: JSON.stringify({ uploadId, topicId }),
+  });
+
+  if (response.status >= 500 || response.status === 401 || response.status === 403 || response.status === 410 || response.status === 404) {
+    throw new ApiError(response.status, await parseErrorMessage(response));
+  }
+
+  const data = (await response.json()) as LessonImportOutcomeItem;
+  return { status: response.status, data };
+}
+
+export function cancelKnowledgeStorageUpload(uploadId: string): Promise<void> {
+  return requestJson<void>(
+    `/api/admin/lessons/v2/storage-uploads/${encodeURIComponent(uploadId)}`,
+    { method: 'DELETE' },
   );
 }
 

@@ -172,7 +172,7 @@ export function LearningWorkspacePage() {
       if (data.document.schemaVersion === '3.0') {
         setSelectedLevel('' as DifficultyLevel);
       } else {
-        const available = data.document.levels.map((l) => l.level);
+        const available = (data.document.levels ?? []).map((l) => l.level);
         const initialLevel =
           requestedLevel && available.includes(requestedLevel)
             ? requestedLevel
@@ -212,19 +212,13 @@ export function LearningWorkspacePage() {
   const currentLevelData = useMemo(() => {
     if (!lesson) return null;
     if (isUniversalLesson) {
-      const universalDoc = lesson as unknown as {
-        estimatedMinutes?: number;
-        sections?: typeof lesson.levels[0]['sections'];
-        chapters?: typeof lesson.levels[0]['chapters'];
-        assessment?: typeof lesson.levels[0]['assessment'];
-      };
       return {
         level: '' as DifficultyLevel,
         objectives: [],
-        estimatedMinutes: universalDoc.estimatedMinutes ?? 0,
-        sections: universalDoc.sections ?? [],
-        chapters: universalDoc.chapters ?? [],
-        assessment: universalDoc.assessment,
+        estimatedMinutes: lesson.estimatedMinutes ?? 0,
+        sections: lesson.sections ?? [],
+        chapters: lesson.chapters ?? [],
+        assessment: undefined,
       };
     }
     if (!lesson.levels || lesson.levels.length === 0) return null;

@@ -17,13 +17,18 @@ import {
   archiveAdminCategory,
   archiveAdminCollection,
   archiveAdminTopic,
+  authorizeKnowledgeStorageUpload,
+  cancelKnowledgeStorageUpload,
   createAdminCategory,
   createAdminCollection,
   createAdminTopic,
   fetchAdminCategories,
   fetchAdminCollections,
   fetchAdminTopics,
+  fetchStorageUploadConfig,
+  importNewTopicsFromStorageV2,
   importNewTopicsV2,
+  importTopicRevisionFromStorageV2,
   importTopicRevisionV2,
   reorderAdminCategories,
   reorderAdminCollections,
@@ -31,7 +36,10 @@ import {
   updateAdminCategory,
   updateAdminCollection,
   updateAdminTopic,
+  uploadFileToSignedUrl,
+  validateKnowledgeStorageUploads,
   validateLessonFilesV2,
+  type StorageUploadConfig,
 } from '../../lib/api';
 import type {
   AdminCategoryItem,
@@ -863,6 +871,10 @@ export function ImportV2Panel({
   initialUpdateTopicId?: string | null;
 }) {
   const [mode, setMode] = useState<'create' | 'update'>(initialUpdateTopicId ? 'update' : 'create');
+  const [uploadMethod, setUploadMethod] = useState<'direct' | 'storage'>('direct');
+  const [storageConfig, setStorageConfig] = useState<StorageUploadConfig | null>(null);
+  const [uploadedIds, setUploadedIds] = useState<string[]>([]);
+
   const [categories, setCategories] = useState<AdminCategoryItem[]>([]);
   const [collections, setCollections] = useState<AdminCollectionItem[]>([]);
   const [topics, setTopics] = useState<AdminTopicItem[]>([]);
@@ -903,6 +915,18 @@ export function ImportV2Panel({
       .catch(() => {
         // Non-fatal
       });
+
+    fetchStorageUploadConfig()
+      .then((cfg) => setStorageConfig(cfg))
+      .catch(() => {
+        setStorageConfig({
+          enabled: false,
+          bucket: 'temporary-imports',
+          maxFileBytes: 5 * 1024 * 1024,
+          allowedExtensions: ['.md', '.markdown', '.json'],
+          signedUrlTtlSeconds: 600,
+        });
+      });
   }, []);
 
   const filteredCols = useMemo(
@@ -914,13 +938,58 @@ export function ImportV2Panel({
     validations?.some((v) => v.duplicateWarnings && v.duplicateWarnings.length > 0),
   );
 
+  const cleanupActiveUploads = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    for (const id of ids) {
+      void cancelKnowledgeStorageUpload(id).catch(() => {
+        // Best effort; expired/abandoned uploads are also swept by backend cleanup.
+      });
+    }
+  }, []);
+
+  const uploadSelectedFilesToStorage = async (selectedFiles: File[]): Promise<string[]> => {
+    const ids: string[] = [];
+    for (const file of selectedFiles) {
+      const contentType = file.name.toLowerCase().endsWith('.json')
+        ? 'application/json'
+        : 'text/markdown';
+      const auth = await authorizeKnowledgeStorageUpload({
+        fileName: file.name,
+        contentType,
+        fileSizeBytes: file.size,
+        mode,
+        targetTopicId: mode === 'update' ? targetTopicId || null : null,
+      });
+      await uploadFileToSignedUrl(auth.signedUploadUrl, file, auth.expectedContentType);
+      ids.push(auth.uploadId);
+    }
+    return ids;
+  };
+
   const handleFilesChange = (e: ChangeEvent<HTMLInputElement>) => {
+    if (uploadedIds.length > 0) {
+      cleanupActiveUploads(uploadedIds);
+      setUploadedIds([]);
+    }
     setFiles(Array.from(e.target.files ?? []));
     setValidations(null);
     setBulkResult(null);
     setSingleResult(null);
     setError(null);
     e.target.value = '';
+  };
+
+  const handleMethodChange = (nextMethod: 'direct' | 'storage') => {
+    if (nextMethod === uploadMethod) return;
+    if (uploadedIds.length > 0) {
+      cleanupActiveUploads(uploadedIds);
+      setUploadedIds([]);
+    }
+    setUploadMethod(nextMethod);
+    setValidations(null);
+    setBulkResult(null);
+    setSingleResult(null);
+    setError(null);
   };
 
   const handleValidate = async () => {
@@ -930,13 +999,31 @@ export function ImportV2Panel({
     setBulkResult(null);
     setSingleResult(null);
     try {
-      const res = await validateLessonFilesV2(
-        mode === 'update' ? files.slice(0, 1) : files,
-        mode === 'update' ? targetTopicId || undefined : undefined,
-      );
-      setValidations(res.results);
+      const targetFiles = mode === 'update' ? files.slice(0, 1) : files;
+      if (uploadMethod === 'storage') {
+        if (mode === 'update' && !targetTopicId) {
+          setError('Select an existing target topic before validating via Storage Upload.');
+          return;
+        }
+        let activeIds = uploadedIds;
+        if (activeIds.length === 0) {
+          activeIds = await uploadSelectedFilesToStorage(targetFiles);
+          setUploadedIds(activeIds);
+        }
+        const res = await validateKnowledgeStorageUploads(
+          activeIds,
+          mode === 'update' ? targetTopicId || undefined : undefined,
+        );
+        setValidations(res.results);
+      } else {
+        const res = await validateLessonFilesV2(
+          targetFiles,
+          mode === 'update' ? targetTopicId || undefined : undefined,
+        );
+        setValidations(res.results);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'V2.0 validation failed.');
+      setError(err instanceof Error ? err.message : 'Validation failed.');
     } finally {
       setBusy(null);
     }
@@ -952,23 +1039,59 @@ export function ImportV2Panel({
           setError('Select a target category before importing.');
           return;
         }
-        const res = await importNewTopicsV2(files, categoryId, collectionId || null, confirmDuplicate);
-        setBulkResult(res);
-        onNotify(
-          `Processed ${res.totalFiles} file(s): ${res.succeededCount} created as Draft, ${res.noOpCount} no-op, ${res.failedCount} failed.`,
-        );
+        if (uploadMethod === 'storage') {
+          let activeIds = uploadedIds;
+          if (activeIds.length === 0) {
+            activeIds = await uploadSelectedFilesToStorage(files);
+            setUploadedIds(activeIds);
+          }
+          const res = await importNewTopicsFromStorageV2(
+            activeIds,
+            categoryId,
+            collectionId || null,
+            confirmDuplicate,
+          );
+          setBulkResult(res);
+          // Successfully imported / no-op temp files are deleted server-side.
+          if (res.conflictCount === 0 && res.failedCount === 0) {
+            setUploadedIds([]);
+          }
+          onNotify(
+            `Processed ${res.totalFiles} file(s): ${res.succeededCount} created as Draft, ${res.noOpCount} no-op, ${res.failedCount} failed.`,
+          );
+        } else {
+          const res = await importNewTopicsV2(files, categoryId, collectionId || null, confirmDuplicate);
+          setBulkResult(res);
+          onNotify(
+            `Processed ${res.totalFiles} file(s): ${res.succeededCount} created as Draft, ${res.noOpCount} no-op, ${res.failedCount} failed.`,
+          );
+        }
       } else {
         if (!targetTopicId) {
           setError('Select an existing target topic before importing a revision.');
           return;
         }
-        const { data } = await importTopicRevisionV2(files[0], targetTopicId);
-        setSingleResult(data);
-        onNotify(data.message);
+        if (uploadMethod === 'storage') {
+          let activeIds = uploadedIds;
+          if (activeIds.length === 0) {
+            activeIds = await uploadSelectedFilesToStorage(files.slice(0, 1));
+            setUploadedIds(activeIds);
+          }
+          const { data } = await importTopicRevisionFromStorageV2(activeIds[0], targetTopicId);
+          setSingleResult(data);
+          if (data.status === 'Succeeded' || data.status === 'NoOp') {
+            setUploadedIds([]);
+          }
+          onNotify(data.message);
+        } else {
+          const { data } = await importTopicRevisionV2(files[0], targetTopicId);
+          setSingleResult(data);
+          onNotify(data.message);
+        }
       }
       onImported();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'V2.0 import failed.');
+      setError(err instanceof Error ? err.message : 'Import failed.');
     } finally {
       setBusy(null);
     }
@@ -1013,6 +1136,10 @@ export function ImportV2Panel({
           type="button"
           className={`admin-tab ${mode === 'create' ? 'active' : ''}`}
           onClick={() => {
+            if (uploadedIds.length > 0) {
+              cleanupActiveUploads(uploadedIds);
+              setUploadedIds([]);
+            }
             setMode('create');
             setConfirmDuplicate(false);
             setValidations(null);
@@ -1027,6 +1154,10 @@ export function ImportV2Panel({
           type="button"
           className={`admin-tab ${mode === 'update' ? 'active' : ''}`}
           onClick={() => {
+            if (uploadedIds.length > 0) {
+              cleanupActiveUploads(uploadedIds);
+              setUploadedIds([]);
+            }
             setMode('update');
             setConfirmDuplicate(false);
             setValidations(null);
@@ -1037,6 +1168,44 @@ export function ImportV2Panel({
         >
           Update Existing Topic
         </button>
+      </div>
+
+      <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '1rem' }}>
+        <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>Upload method:</span>
+        <label style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', fontSize: '0.86rem', cursor: 'pointer' }}>
+          <input
+            type="radio"
+            name="knowledge-upload-method"
+            checked={uploadMethod === 'direct'}
+            onChange={() => handleMethodChange('direct')}
+            disabled={busy !== null}
+          />
+          Direct Upload (default)
+        </label>
+        <label
+          style={{
+            display: 'flex',
+            gap: '0.35rem',
+            alignItems: 'center',
+            fontSize: '0.86rem',
+            cursor: storageConfig?.enabled === false ? 'not-allowed' : 'pointer',
+            opacity: storageConfig?.enabled === false ? 0.6 : 1,
+          }}
+        >
+          <input
+            type="radio"
+            name="knowledge-upload-method"
+            checked={uploadMethod === 'storage'}
+            onChange={() => handleMethodChange('storage')}
+            disabled={busy !== null || storageConfig?.enabled === false}
+          />
+          Storage Upload (alternative)
+        </label>
+        {storageConfig?.enabled === false ? (
+          <span className="stat-subtext">(Not configured on server)</span>
+        ) : uploadMethod === 'storage' ? (
+          <span className="badge badge-lavender">Private temp bucket · auto-deleted after import</span>
+        ) : null}
       </div>
 
       {mode === 'create' ? (
@@ -1135,6 +1304,23 @@ export function ImportV2Panel({
           >
             {busy === 'import' ? 'Importing...' : 'Import as Draft'}
           </button>
+          {uploadedIds.length > 0 ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy !== null}
+              onClick={() => {
+                cleanupActiveUploads(uploadedIds);
+                setUploadedIds([]);
+                setFiles([]);
+                setValidations(null);
+                setError(null);
+                onNotify('Temporary upload cancelled and queued for cleanup.');
+              }}
+            >
+              Cancel Upload
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -1188,7 +1374,9 @@ export function ImportV2Panel({
                   <span>{v.summary.sectionCount} sections</span>
                   <span>{v.summary.blockCount} blocks</span>
                   <span>{v.summary.questionCount} questions</span>
-                  <span>{v.summary.totalEstimatedMinutes} min total</span>
+                  {v.summary.totalEstimatedMinutes > 0 ? (
+                    <span>{v.summary.totalEstimatedMinutes} min total</span>
+                  ) : null}
                   {v.summary.suggestedCategory ? <span>Suggested: {v.summary.suggestedCategory}{v.summary.suggestedCollection ? ` › ${v.summary.suggestedCollection}` : ''}</span> : null}
                   {mode === 'update' && v.summary.currentRevision ? (
                     <span>Revision {v.summary.currentRevision} → Draft Rev {v.summary.nextRevision}</span>
